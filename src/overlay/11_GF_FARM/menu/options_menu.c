@@ -433,3 +433,207 @@ void options_apply_settings(void) {
         status_latch_reset();
     }
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "player.h"
+#include <string.h>
+/* Encode labels for the existing game font, as text_char_code does. */
+static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
+{
+    u16 glyphs[32];
+    unsigned count = 0;
+
+    while (*label && count < sizeof(glyphs) / sizeof(*glyphs) - 1) {
+        char c = *label++;
+        glyphs[count++] = c == ' ' ? TEXT_CODE_SPACE :
+                          c == '?' ? 0x62 :
+                          c == ':' ? 0x66 :
+                          c >= 'a' && c <= 'z' ? 0x20 + c - 'a' :
+                          c >= '0' && c <= '9' ? 0x40 + c - '0' : c - 'A';
+    }
+    glyphs[count] = TEXT_END;
+    text_draw_plain(ot, glyphs, x, y);
+}
+extern const char *vbtn_menu_option(int option, int change);
+extern void vbtn_menu_exit(void);
+extern int vbtn_window_escape(void);
+
+enum VanillaMenuPage {
+    VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
+    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_TITLE, VANILLA_EXIT
+};
+
+static enum VanillaMenuPage page;
+static int row, dialog_row, failed, escape_pressed;
+static s32 dialog_frame;
+static int dialog_ready, dialog_closing;
+static void vbtn_farm_settings_draw(void);
+extern void vbtn_status_open(void (*draw)(void));
+extern void vbtn_status_close(void);
+extern void vbtn_status_close_to_title(void);
+
+void vbtn_farm_settings_tick(void)
+{
+    static int escape_held;
+    int held = vbtn_window_escape();
+    int esc = held && !escape_held;
+    escape_held = held;
+    escape_pressed = esc;
+
+    if (page == VANILLA_CLOSED) {
+        if (!esc || farm_area.mode.view != FARM_VIEW_NORMAL ||
+            farm_area.mode.eventMode != FARM_MODE_IDLE ||
+            !fade_is_settled() ||
+            (game_state.player.stateFlags & (PLAYER_FLAG_NO_INPUT | PLAYER_FLAG_SCRIPTED |
+                                             PLAYER_FLAG_AUTO_WALK)) ||
+            !current_frame->otTags[0] || current_frame->otTagCounts[0] <= OPTIONS_LAYER_FRAME ||
+            (game_state.globalFlags & (GLOBAL_FLAG_PAUSED | GLOBAL_FLAG_MENU_OPEN |
+                                      GLOBAL_FLAG_TRANSITION | GLOBAL_FLAG_DEMO_START |
+                                      GLOBAL_FLAG_INPUT_REPLAY)))
+            return;
+        game_state.globalFlags |= GLOBAL_FLAG_PAUSED | GLOBAL_FLAG_MENU_OPEN;
+        page = VANILLA_PAUSE;
+        row = failed = escape_pressed = 0;
+        vbtn_status_open(vbtn_farm_settings_draw);
+    }
+}
+
+static void vbtn_farm_settings_draw(void)
+{
+    static const char *const labels[][4] = {
+        {"Resume", "Settings", "Back to Title", "Exit"},
+        {"Display", "Audio", "Graphics"},
+        {"Window mode", "Resolution", "FPS"},
+        {"Mute"},
+        {"Smoothing", "Renderer"}
+    };
+    static const int rows[] = {4, 3, 3, 1, 2};
+    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
+    static const int settings[][4] = {
+        {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 3}
+    };
+    u32 pressed = input_pad1->pressed;
+    int esc = escape_pressed;
+    escape_pressed = 0;
+    int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
+    int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][row];
+    int confirm = pressed & PAD_CROSS;
+    if (page >= VANILLA_TITLE) {
+        if (dialog_ready && !dialog_closing) {
+            if (esc || (pressed & PAD_CIRCLE) || confirm) {
+                dialog_closing = confirm && !esc && !(pressed & PAD_CIRCLE) && dialog_row == 1 ? 2 : 1;
+                dialog_frame = 0;
+                sound_play(dialog_closing == 2 ? SOUND_MENU_CONFIRM : 1);
+            } else if (input_pad1->triggered & (PAD_UP | PAD_DOWN)) {
+                dialog_row ^= 1;
+                sound_play(SOUND_MENU_CURSOR);
+            }
+        }
+    } else if (esc || (pressed & PAD_CIRCLE) || (confirm && page == VANILLA_PAUSE && row == 0)) {
+        sound_play(1);
+        if (page == VANILLA_PAUSE) {
+            page = VANILLA_CLOSED;
+            vbtn_status_close();
+        } else {
+            page = page == VANILLA_CATEGORIES ? VANILLA_PAUSE : VANILLA_CATEGORIES;
+        }
+        row = failed = 0;
+    } else if (confirm && (page == VANILLA_PAUSE || page == VANILLA_CATEGORIES)) {
+        static const enum VanillaMenuPage pause_pages[] = {
+            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_TITLE, VANILLA_EXIT
+        };
+        sound_play(0);
+        page = page == VANILLA_PAUSE ? pause_pages[row] : VANILLA_DISPLAY + row;
+        if (page >= VANILLA_TITLE) {
+            dialog_row = 0;
+            dialog_frame = dialog_ready = dialog_closing = 0;
+        } else
+            row = 0;
+        failed = 0;
+    } else if (input_pad1->triggered & (PAD_UP | PAD_DOWN)) {
+        row = (row + count + ((input_pad1->triggered & PAD_DOWN) ? 1 : -1)) % count;
+        failed = 0;
+        sound_play(5);
+    } else if (option >= 0 && (confirm || (pressed & (PAD_LEFT | PAD_RIGHT)))) {
+        failed = vbtn_menu_option(option, (pressed & PAD_LEFT) ? -1 : 1) == 0;
+        sound_play(failed ? 1 : 0);
+    }
+
+    const u32 consumed = PAD_ARROWS_MASK | PAD_CROSS | PAD_CIRCLE | PAD_START;
+    input_pad1->pressed &= ~consumed;
+    input_pad1->triggered &= ~consumed;
+    if (page == VANILLA_CLOSED)
+        return;
+    u_long *ot = current_frame->otTags[0];
+    if (page >= VANILLA_TITLE) {
+        if (menu_box_animate(&ot[19], 1, 64, 65, 192, 110, &dialog_frame, 6, !dialog_closing)) {
+            if (dialog_closing) {
+                if (dialog_closing == 2) {
+                    if (page == VANILLA_EXIT)
+                        vbtn_menu_exit();
+                    else {
+                        page = VANILLA_CLOSED;
+                        vbtn_status_close_to_title();
+                        return;
+                    }
+                }
+                page = VANILLA_PAUSE;
+            } else {
+                dialog_ready = 1;
+                int exit_game = page == VANILLA_EXIT;
+                const char *prompt = exit_game ? "Exit game?" : "Return to title?";
+                vbtn_text_label(&ot[18], prompt, 160 - (s16)strlen(prompt) * 4, 76);
+                vbtn_text_label(&ot[18], "Unsaved progress", 80, 96);
+                vbtn_text_label(&ot[18], "will be lost", 80, 112);
+                vbtn_text_label(&ot[18], "Cancel", 96, 133);
+                vbtn_text_label(&ot[18], exit_game ? "Exit Game" : "Return to Title", 96, 151);
+                ui_draw_icon_0b_1(&ot[17], 84, 133 + 18 * dialog_row);
+            }
+        }
+        return;
+    }
+    int pause = page == VANILLA_PAUSE;
+    s16 left = pause ? 109 : 55;
+    s16 top = pause ? 83 : 58;
+    count = rows[page - 1];
+    if (pause) {
+        window_frame_draw_at(&ot[28], 1, 84, 53, 152, 101);
+        window_frame_draw_at(&ot[27], 1, 84, 160, 152, 27);
+    } else {
+        window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
+        window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
+    }
+    const char *title = titles[page - 1];
+    vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
+                    160 - (s16)strlen(title) * 4, pause ? 63 : 35);
+    for (int i = 0; i < count; ++i) {
+        s16 y = top + 17 * i;
+        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[page - 1][i], left, y);
+        int setting = settings[page - 1][i];
+        if (setting >= 0)
+            vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
+    }
+    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 12, top + 17 * row);
+    static u16 cross[] = {0x006E, TEXT_END};
+    static u16 circle[] = {0x006D, TEXT_END};
+
+    /* The Rucksack hint uses the letter D and the game button glyphs. */
+    u_long *help = &ot[OPTIONS_LAYER_TEXT];
+    if (pause) {
+        text_draw_plain(help, cross, 101, 166);
+        vbtn_text_label(help, "Select", 114, 166);
+        text_draw_plain(help, circle, 174, 166);
+        vbtn_text_label(help, "Back", 187, 166);
+        return;
+    }
+    vbtn_text_label(help, "D", 43, 168);
+    text_draw_plain(help, cross, 43, 180);
+    text_draw_plain(help, circle, 43, 192);
+    vbtn_text_label(help, "Button: Move Cursor", 56, 168);
+    vbtn_text_label(help, "Button: Select Item", 56, 180);
+    vbtn_text_label(help, "Button: Go Back", 56, 192);
+    if (page == VANILLA_GRAPHICS && row == 1)
+        vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
+    else if (failed)
+        vbtn_text_label(help, "Change failed", 43, 205);
+}
+#endif

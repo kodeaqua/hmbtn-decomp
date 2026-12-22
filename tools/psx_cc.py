@@ -22,6 +22,7 @@ Standard library only.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -56,11 +57,17 @@ def run(cmd: list[str], data: bytes | None = None) -> bytes:
 
 def rewrite_depfile(path: str, target: str) -> None:
     """cpp's ``base.o: deps...`` as ``/abs/OBJ: /abs/deps...``."""
-    text = Path(path).read_text().replace("\\\n", " ")
-    _, deps = text.split(":", 1)
-    lines = [f"{os.path.abspath(target)}:"]
-    lines += [f" {os.path.abspath(dep)}" for dep in deps.split()]
-    Path(path).write_text(" \\\n".join(lines) + "\n")
+    depfile = Path(path)
+    _, deps = depfile.read_text().replace("\\\n", " ").split(":", 1)
+
+    def escape(path):
+        return re.sub(r"[\t #$]", lambda m: "$$" if m[0] == "$" else "\\" + m[0], path)
+
+    prefix = escape(os.getcwd()) + "/"
+    paths = re.findall(r"(?:\\.|[^\s\\])+", deps)
+    depfile.write_text(f"{escape(os.path.abspath(target))}: " +
+                       " ".join(path if path.startswith("/") else prefix + path for path in paths) +
+                       "\n")
 
 
 def main(argv: list[str]) -> int:

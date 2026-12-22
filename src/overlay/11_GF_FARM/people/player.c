@@ -4373,7 +4373,12 @@ static void player_slide_on_bump(void)
         player->velocity[0] = slide->secondDx;
         player->velocity[2] = slide->secondDz;
     }
+#ifdef VBTN_NATIVE
+    /* A straight bump with both sides open has no preferred escape direction. */
+    if (!VBTN_ENHANCE && open == 3)
+#else
     if (open == 3)
+#endif
     {
         player->velocity[0] = slide->secondDx;
         player->velocity[2] = slide->secondDz;

@@ -357,6 +357,14 @@ s32 farm_zone_row_lookup(VECTOR pos, s16 kind, s32 *result, u16 *result_kind, u3
 s32 farm_callback_capped(VECTOR *pos, LimitPair limits, s32 width, s32 depth, void **out_tile,
                   s32 *out_flags, void *walker, s32 mask) {
     s32 count = farm_callbacks_queued;
+#ifdef VBTN_NATIVE
+    /* The PS1 writes unused outputs at address zero. Native callers need scratch storage. */
+    void *unused_tile = 0;
+    s32 unused_flags = 0;
+
+    if (out_tile == 0) out_tile = &unused_tile;
+    if (out_flags == 0) out_flags = &unused_flags;
+#endif
 
     if (count < FARM_CALLBACK_CAP) {
         farm_callbacks_queued = count + 1;

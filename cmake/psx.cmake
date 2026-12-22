@@ -78,11 +78,13 @@ function(psx_sdk_objects out_var)
         string(REGEX MATCH "^[^ \t]+" object ${row})
         list(APPEND objects ${CMAKE_CURRENT_BINARY_DIR}/sdk/${object})
     endforeach()
+    file(GLOB_RECURSE sdk_inputs CONFIGURE_DEPENDS
+        "${PSYQ_SDK_DIR}/*.[lL][iI][bB]" "${PSYQ_SDK_DIR}/*.[oO][bB][jJ]")
     add_custom_command(
         OUTPUT ${objects}
         COMMAND ${Python3_EXECUTABLE} tools/psyq_objects.py --sdk ${PSYQ_SDK_DIR}
             --objects ${ARG_LIST} --patches ${ARG_PATCHES} --out ${CMAKE_CURRENT_BINARY_DIR}/sdk
-        DEPENDS ${ARG_LIST} ${ARG_PATCHES} ${CMAKE_SOURCE_DIR}/tools/psyq_objects.py
+        DEPENDS ${ARG_LIST} ${ARG_PATCHES} ${sdk_inputs} ${CMAKE_SOURCE_DIR}/tools/psyq_objects.py
             ${CMAKE_SOURCE_DIR}/tools/psyq_elf.py ${CMAKE_SOURCE_DIR}/tools/psyq_lnk.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMENT "Converting the PSY-Q objects the EXE links"

@@ -556,6 +556,15 @@ void scene_entry_set_turn(s16 index, const s16 *src)
     entry->turn.vz = src[2];
 }
 
+#ifdef VBTN_NATIVE
+extern s32 vbtn_wide_px;
+
+s32 vbtn_scene_model_visible(s32 x, s32 y)
+{
+    return (u32)(x - SCREEN_BOX_LEFT + vbtn_wide_px) < SCREEN_BOX_WIDTH + 2 * vbtn_wide_px &&
+           y >= SCREEN_BOX_TOP && y < SCREEN_BOX_BOTTOM;
+}
+#endif
 /* Draw the scene entries that are neither absent nor hidden, each placed at its
  * position and rotated by its base angle plus its turn. Entries that are not links
  * are skipped when they project off screen. A morphing entry draws its morph's
@@ -598,7 +607,11 @@ void scene_spin_entries(void)
             scene_project_vertex.vy = entry->position.vy;
             scene_project_vertex.vz = entry->position.vz;
             gte_project_vertex(&scene_projected_xy, &scene_project_vertex);
+#ifdef VBTN_NATIVE
+            if (!vbtn_scene_model_visible(scene_projected_xy.x, scene_projected_xy.y))
+#else
             if ((u32)(scene_projected_xy.x - SCREEN_BOX_LEFT) >= SCREEN_BOX_WIDTH || scene_projected_xy.y >= SCREEN_BOX_BOTTOM || scene_projected_xy.y < SCREEN_BOX_TOP)
+#endif
             {
                 goto pop;
             }

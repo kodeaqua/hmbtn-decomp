@@ -26,9 +26,31 @@ set(members ${CMAKE_SOURCE_DIR}/disc/a_file.txt)
 set(afile_bin ${CMAKE_BINARY_DIR}/A_FILE.BIN)
 set(afile_hdt ${CMAKE_BINARY_DIR}/A_FILE.HDT)
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${layout} ${members} ${CMAKE_SOURCE_DIR}/tools/psx_disc.py)
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} -B tools/psx_disc.py list-files ${layout}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE disc_files OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" disc_files "${disc_files}")
+list(TRANSFORM disc_files PREPEND "${original}/disc/")
+file(STRINGS ${members} member_rows REGEX "^ *[0-9]+ +")
+set(member_files)
+set(original_members)
+foreach(row IN LISTS member_rows)
+    string(REGEX MATCH "^ *[0-9]+ +([^ ]+) +([^ ]+)" _ "${row}")
+    set(member_file "${original}/A_FILE/${CMAKE_MATCH_1}")
+    list(APPEND member_files "${member_file}")
+    if(CMAKE_MATCH_2 STREQUAL "original")
+        list(APPEND original_members "${member_file}")
+    endif()
+endforeach()
+
 # The original's files (original/disc/) and A_FILE's members (original/A_FILE/).
 add_custom_command(
     OUTPUT ${original}.stamp
+    BYPRODUCTS ${disc_files} ${member_files}
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${original}
     COMMAND ${Python3_EXECUTABLE} tools/psx_disc.py extract ${ORIGINAL_DISC} --out ${original}/disc
     COMMAND ${Python3_EXECUTABLE} tools/afile.py unpack --members ${members}
@@ -51,7 +73,7 @@ add_custom_command(
     OUTPUT ${afile_bin} ${afile_hdt}
     COMMAND ${Python3_EXECUTABLE} tools/afile.py pack --members ${members}
         --original ${original}/A_FILE --built ${CMAKE_BINARY_DIR} --bin ${afile_bin} --hdt ${afile_hdt}
-    DEPENDS ${original}.stamp ${members} ${built} ${CMAKE_SOURCE_DIR}/tools/afile.py
+    DEPENDS ${original}.stamp ${original_members} ${members} ${built} ${CMAKE_SOURCE_DIR}/tools/afile.py
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Packing A_FILE"
     VERBATIM)
@@ -65,7 +87,7 @@ add_custom_command(
         --replace ${PSX_EXE}=${CMAKE_BINARY_DIR}/${PSX_EXE}
         --replace A_FILE.BIN=${afile_bin} --replace A_FILE.HDT=${afile_hdt}
         -o ${CMAKE_BINARY_DIR}/disc.bin --cue ${CMAKE_BINARY_DIR}/disc.cue
-    DEPENDS ${layout} ${original}.stamp ${CMAKE_BINARY_DIR}/${PSX_EXE} ${afile_bin} ${afile_hdt}
+    DEPENDS ${layout} ${original}.stamp ${disc_files} ${CMAKE_BINARY_DIR}/${PSX_EXE} ${afile_bin} ${afile_hdt}
         ${CMAKE_SOURCE_DIR}/tools/psx_disc.py
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Building the disc image"
