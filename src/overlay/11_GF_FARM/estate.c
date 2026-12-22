@@ -1524,8 +1524,18 @@ static KindValues estate_kind_values[4] = {
 };
 
 /* Set the item of each record from its state flags, using the kind's three values. */
+#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+static s32 estate_kind_value_for_flags(u16 flags, s16 valueWhenBit13, s16 valueWhenBit11, s16 valueWhenBit12)
+{
+    if (flags & 0x2000) return valueWhenBit13;
+    if (flags & 0x800) return valueWhenBit11;
+    if (flags & 0x1000) return valueWhenBit12;
+    return 0;
+}
+#endif
 static void estate_record_ids_update(s16 kind, s16 count, FarmEstateRecord *records) {
     /* Pick the item value for the record's state flags, or 0 when none is set. */
+#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
     s32 estate_kind_value_for_flags(u16 flags, s16 valueWhenBit13, s16 valueWhenBit11, s16 valueWhenBit12)
     {
         if (flags & 0x2000) return valueWhenBit13;
@@ -1533,6 +1543,7 @@ static void estate_record_ids_update(s16 kind, s16 count, FarmEstateRecord *reco
         if (flags & 0x1000) return valueWhenBit12;
         return 0;
     }
+#endif
 
     s32 i;
     s32 itemId;

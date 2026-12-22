@@ -5153,6 +5153,18 @@ static void shop_menu_clear(FarmMenu *menu) {
  * frame around them. A value is drawn by its row's flag: 0 a price in gold, 2 a
  * price in medals, 3 a row of dashes as wide as the value column, anything else
  * nothing. */
+#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+static s32 has_medal_price(u8 *flags) {
+    s32 j;
+
+    for (j = 0; j < 10; j++, flags++) {
+        if (*flags == 2) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
 static void shop_menu_draw(FarmMenu *menu, s16 x, s16 y) {
     u_long *display;
     s16 valueX;
@@ -5167,6 +5179,7 @@ static void shop_menu_draw(FarmMenu *menu, s16 x, s16 y) {
     s32 i;
 
     /* Whether any row's value is a medal price (flag 2). */
+#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
     s32 has_medal_price(u8 *flags) {
         s32 j;
 
@@ -5177,6 +5190,7 @@ static void shop_menu_draw(FarmMenu *menu, s16 x, s16 y) {
         }
         return 0;
     }
+#endif
 
     display = &current_frame->otTags[0][15];
     valueX = menu->columns[0] * 8 + 28;

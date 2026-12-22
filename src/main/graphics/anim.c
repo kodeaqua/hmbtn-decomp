@@ -16,6 +16,7 @@
 #include "texture_pack.h"
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 void vbtn_motion_tag(const void *prim, const void *owner, const void *part);
+void vbtn_motion_player_part(const void *prim, const void *sprite);
 const void *vbtn_cell_owner;
 #endif
 
@@ -635,6 +636,7 @@ POLY_FT4 *sprite_draw_frame(u_long *ot, POLY_FT4 *prim, AnimState *sprite, u8 an
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
         if (current_frame && (u32)ot - (u32)current_frame->ot < FRAME_OT_DEPTH * sizeof(u_long)) {
             vbtn_motion_tag(prim, sprite, part);
+            vbtn_motion_player_part(prim, sprite);
         }
 #endif
         if (flags & ANIM_DRAW_CURSOR) {
@@ -844,6 +846,9 @@ POLY_FT4 *text_sprite_draw(u_long *ot, POLY_FT4 *prim, AnimState *sprite, s16 x,
             prim->x3 = right;
             prim->y3 = bottom;
         }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_player_part(prim, sprite);
+#endif
         LINK_PRIM(ot, prim, POLY_FT4);
         base += width;
         current_frame->primCursor.ft4++;

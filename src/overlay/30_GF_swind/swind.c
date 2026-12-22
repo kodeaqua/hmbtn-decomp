@@ -384,8 +384,21 @@ static void swind_stub_2(void) {
 }
 
 /* One frame of the window, dispatched on swind_state. */
+#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+static void swind_screen_area_copy(s32 restore) {
+    u_long *buffer = (u_long *)STAGING_BUFFER;
+
+    if (restore == 0) {
+        StoreImage(&swind_save_rect, buffer);
+    } else {
+        LoadImage(&swind_save_rect, buffer);
+    }
+    DrawSync(0);
+}
+#endif
 void swind_window_tick(void) {
     /* Save (0) or restore (1) the screen area behind the window. */
+#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
     void swind_screen_area_copy(s32 restore) {
         u_long *buffer = (u_long *)STAGING_BUFFER;
 
@@ -396,6 +409,7 @@ void swind_window_tick(void) {
         }
         DrawSync(0);
     }
+#endif
 
     switch (swind_state) {
     case SWIND_STATE_OPEN:

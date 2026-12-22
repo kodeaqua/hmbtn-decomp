@@ -288,6 +288,13 @@ s32 scene_resolve_selection(s32 selection)
     {
         selection = game_state.progress.estate.barnLevel * 4 + game_state.progress.clock.date.season + BARN_SCENE_BASE;
     }
+#ifdef VBTN_NATIVE
+    /* The first farm scene has no previous area for mine entrance rules. */
+    if (farm_area.mode.data == 0)
+    {
+        return clock_remap_selection((s16)selection);
+    }
+#endif
     if (farm_area.mode.data->head.place.value == PLACE_MINE_43)
     {
         if (event_flag_get(EVENT_FLAG_MINE_NEXT_LAYER) == 0 && farm_area.mode.data->head.place.location == PLACE_44)
@@ -856,11 +863,31 @@ static void scene_assign_slots(void)
 /* Pass the hidden flag around the three slot entries. The first stage waits until
  * the item is shipped; then each slot counts up to its limit and hands the flag on.
  * The last stage clears the shipped flag when it completes. */
+#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+static s32 scene_slot_handoff_step(FarmSceneModel * owner, FarmSceneModel * other, s32 nextStage)
+{
+    FarmMorph *counter;
+
+    owner->morph->step++;
+    counter = owner->morph;
+    if (counter->step < counter->steps)
+    {
+        return 0;
+    }
+    other->morph->step = 0;
+    counter->step = 0;
+    owner->flags |= SCENE_ENTRY_HIDDEN;
+    other->flags &= ~SCENE_ENTRY_HIDDEN;
+    scene_flag_stage = nextStage;
+    return 1;
+}
+#endif
 static void scene_flag_stage_tick(void)
 {
     /* Count one step on `owner`'s counter; when it reaches its limit, reset both
      * counters, hide `owner`, show `other`, record `nextStage` as the next stage and
      * return 1. */
+#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
     s32 scene_slot_handoff_step(FarmSceneModel * owner, FarmSceneModel * other, s32 nextStage)
     {
         FarmMorph *counter;
@@ -878,6 +905,7 @@ static void scene_flag_stage_tick(void)
         scene_flag_stage = nextStage;
         return 1;
     }
+#endif
 
     FarmSceneModel *slot0 = scene_slot_entries[0];
     u32 stage;
@@ -953,6 +981,13 @@ static void scene_link_slot1_reset(void)
         }
     }
     event_flag_set(EVENT_FLAG_09, 0);
+#ifdef VBTN_NATIVE
+    /* The handback needs both models, which are absent in some areas. */
+    if (scene_link_entries[0] == 0 || scene_link_entries[1] == 0)
+    {
+        return;
+    }
+#endif
     if (event_flag_get(EVENT_FLAG_SLEEPING) == 1)
     {
         scene_handback_state = SCENE_HANDBACK_RETURN;
@@ -974,6 +1009,12 @@ static void scene_link_handback(void)
     FarmSceneModel *other;
     FarmMorph *link;
 
+#ifdef VBTN_NATIVE
+    if (scene_link_entries[1] == 0)
+    {
+        return;
+    }
+#endif
     if (scene_link_entries[0] == 0)
     {
         return;
@@ -1262,8 +1303,16 @@ static void scene_slot_flag_move(void)
             }
         }
     }
+#ifdef VBTN_NATIVE
+    /* Some areas have one or neither spouse marker. */
+    if (scene_marked_entries[0] != 0)
+        scene_marked_entries[0]->flags &= ~SCENE_ENTRY_HIDDEN;
+    if (scene_marked_entries[1] != 0)
+        scene_marked_entries[1]->flags |= SCENE_ENTRY_HIDDEN;
+#else
     scene_marked_entries[0]->flags &= ~SCENE_ENTRY_HIDDEN;
     scene_marked_entries[1]->flags |= SCENE_ENTRY_HIDDEN;
+#endif
 }
 
 /* Show the marked entry for the spouse's place: entry 1 when the spouse is at home,
@@ -1274,12 +1323,18 @@ static void scene_spouse_marker_update(void)
     {
         if (event_flag_get(EVENT_FLAG_SPOUSE_AT_HOME) == 1)
         {
+#ifdef VBTN_NATIVE
+            if (scene_marked_entries[1] != 0)
+#endif
             scene_marked_entries[1]->flags &= ~SCENE_ENTRY_HIDDEN;
             scene_marked_entries[0]->flags |= SCENE_ENTRY_HIDDEN;
         }
         else
         {
             scene_marked_entries[0]->flags &= ~SCENE_ENTRY_HIDDEN;
+#ifdef VBTN_NATIVE
+            if (scene_marked_entries[1] != 0)
+#endif
             scene_marked_entries[1]->flags |= SCENE_ENTRY_HIDDEN;
         }
     }

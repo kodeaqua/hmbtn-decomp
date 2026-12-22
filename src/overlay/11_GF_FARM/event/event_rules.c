@@ -571,9 +571,22 @@ static s32 event_time_check(s32 command) {
 
 /* Is condition `id` (0..21) of the farm's event script met? Records the id in
  * event_pending_pair when it is. */
+#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+static s32 winter_23_single_check(s32 which)
+{
+    if (game_state.progress.clock.date.season == SEASON_WINTER &&
+        game_state.progress.clock.date.day == 23 &&
+        event_flag_get(EVENT_FLAG_SINGLE) == 1 &&
+        event_flag_get(EVENT_FLAG_KAREN_RICK_MARRIED + which) == 0) {
+        return 1;
+    }
+    return 0;
+}
+#endif
 static s32 event_condition_test(s32 id)
 {
     /* Winter 23rd, while the player is single and the marriage flag `which` is not set. */
+#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
     s32 winter_23_single_check(s32 which)
     {
         if (game_state.progress.clock.date.season == SEASON_WINTER &&
@@ -584,6 +597,7 @@ static s32 event_condition_test(s32 id)
         }
         return 0;
     }
+#endif
 
     s32 result;
     s32 limit;
