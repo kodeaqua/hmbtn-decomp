@@ -8,7 +8,11 @@
 #include "model.h"
 
 static s32 ground_xz_in_clip(s32 x0, s32 y0, s32 x1, s32 y1);
+#ifdef VBTN_NATIVE
+static s32 ground_xyz_in_clip(const VECTOR *first, const VECTOR *second);
+#else
 static s32 ground_xyz_in_clip(long *first, long *second);
+#endif
 static s32 ground_primitive_under(TmdObject *table, TmdObject *object);
 
 SVECTOR *ground_vertices;
@@ -134,7 +138,11 @@ s32 ground_find_object(Model *model, VECTOR *pos) {
             center.vx = centers->coords[coord];
             center.vy = centers->coords[coord + 1];
             center.vz = centers->coords[coord + 2];
+#ifdef VBTN_NATIVE
+            if (ground_xyz_in_clip(&here, &center) != 0) {
+#else
             if (ground_xyz_in_clip(&here.vx, &center.vx) != 0) {
+#endif
                 ground_objects[hits] = i;
                 hits++;
                 if (hits >= 8) {
@@ -191,6 +199,18 @@ static s32 ground_xz_in_clip(s32 x0, s32 y0, s32 x1, s32 y1) {
     return 1;
 }
 
+#ifdef VBTN_NATIVE
+static s32 ground_xyz_in_clip(const VECTOR *first, const VECTOR *second) {
+    s32 limit = (ground_clip >> 1) + 600;
+    s32 delta = first->vx - second->vx;
+
+    if (delta < -limit || limit < delta) return 0;
+    delta = first->vy - second->vy;
+    if (delta < -limit || limit < delta) return 0;
+    delta = first->vz - second->vz;
+    return -limit <= delta && delta <= limit;
+}
+#else
 static s32 ground_xyz_in_clip(long *first, long *second) {
     s32 limit;
     s32 negative_limit;
@@ -208,6 +228,7 @@ static s32 ground_xyz_in_clip(long *first, long *second) {
     if ((delta < negative_limit) || (limit < delta)) return 0;
     return 1;
 }
+#endif
 
 /* A TMD primitive starts with its header word (olen, ilen, flag, mode); the
  * vertex indices are u16s at a per-type byte offset. */

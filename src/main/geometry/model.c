@@ -132,9 +132,12 @@ static void camera_build_view(void) {
     VECTOR forward;
     VECTOR side;
     MATRIX roll;
+#ifdef VBTN_NATIVE
+#else
     s32 i;
     long *forward_words;
     long *side_words;
+#endif
 
     if (model_camera.lockedView == 0) {
         v.vx = model_camera.targetX - model_camera.eyeX;
@@ -150,12 +153,21 @@ static void camera_build_view(void) {
             v.vz = -view_matrix.m[2][0];
         }
         VectorNormalS(&v, (SVECTOR *)view_matrix.m[0]);
+#ifdef VBTN_NATIVE
+        forward.vx = view_matrix.m[2][0];
+        forward.vy = view_matrix.m[2][1];
+        forward.vz = view_matrix.m[2][2];
+        side.vx = view_matrix.m[0][0];
+        side.vy = view_matrix.m[0][1];
+        side.vz = view_matrix.m[0][2];
+#else
         forward_words = &forward.vx;
         side_words = &side.vx;
         for (i = 0; i < 3; i++) {
             forward_words[i] = view_matrix.m[2][i];
             side_words[i] = view_matrix.m[0][i];
         }
+#endif
         gte_OuterProduct12(&forward, &side, &v);
         VectorNormalS(&v, (SVECTOR *)view_matrix.m[1]);
         if (model_camera.roll != 0) {
