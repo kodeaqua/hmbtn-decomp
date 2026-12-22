@@ -1460,7 +1460,11 @@ static void event_object_draw(FarmPositionObject *object, AnimState *item)
 static void event_block_unpack(u16 *buffer)
 {
     u32 size;
+#ifdef VBTN_NATIVE
+    u32 top;
+#else
     s32 top;
+#endif
     u32 length;
     s32 entry;
     u8 *results;
@@ -1535,7 +1539,11 @@ static s32 event_block_first_size(FarmEventBlock *block)
 /* Offset of entry index in the block. */
 static s32 event_block_entry(FarmEventBlock *block, s32 index)
 {
+#ifdef VBTN_NATIVE
+    return block->entryOffsets[index];
+#else
     return *(s32 *)((index << 2) + (s32)block->entryOffsets);
+#endif
 }
 
 /* Data of entry index in the block. */
