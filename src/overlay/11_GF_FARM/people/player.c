@@ -764,6 +764,22 @@ static void player_build_result(FarmPlayer *player)
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* 1 when the tile ahead of the player, or the ground under them, is the shipping area. */
+static s32 player_near_shipping(FarmPlayer *player)
+{
+    VECTOR here;
+
+    player_build_result(player);
+    if (player_status_word & 0x80)
+    {
+        return 1;
+    }
+    here = player->position;
+    farm_settle_on_ground(&here, 0);
+    return farm_status_upper_bits() != 0;
+}
+#endif
 u16 player_anim_banks[28] = {
     424,
     424,
@@ -3244,7 +3260,7 @@ static s32 player_start_request(FarmPlayer *player, u16 flags)
     {
         storage_swap_begin();
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        storage_swap_set_bin((player_status_word & 0x80) != 0);
+        storage_swap_set_bin(player_near_shipping(player));
 #endif
         game_state.globalFlags |= GLOBAL_FLAG_MENU_OPEN;
         game_state.globalFlags |= GLOBAL_FLAG_PAUSED;

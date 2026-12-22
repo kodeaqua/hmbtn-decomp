@@ -161,7 +161,7 @@ static void storage_amount_popup(void) {
     u_long *ot = current_frame->otTags[0];
     s16 limit = item->count;
     s16 x = 102;
-    s16 y = 84;
+    s16 y = 70;
 
     if (input_pad1->triggered & PAD_RIGHT) {
         storage_amount_value += 1;
@@ -192,13 +192,13 @@ static void storage_amount_popup(void) {
     if (storage_amount_value <= 0) {
         storage_amount_value = limit;
     }
-    window_frame_draw(&ot[SWAP_LAYER_CURSOR - 1], x, y, 116, 48);
-    picture_cell_build_prim(item->id, 0, &ot[SWAP_LAYER_CURSOR - 2], x + 58, y + 14, PICTURE_CELL_CENTER);
+    window_frame_draw(&ot[SWAP_LAYER_CURSOR - 1], x, y, 116, 80);
+    picture_cell_build_prim(item->id, 0, &ot[SWAP_LAYER_CURSOR - 2], x + 58, y + 24, PICTURE_CELL_CENTER);
     *text_format_number(storage_amount_value, text, 3) = 0xFFFF;
     text_list_append(text, LOCALIZED_NAME(text_bank.names.units));
-    text_draw_plain(&ot[SWAP_LAYER_CURSOR - 3], text, x + 32, y + 28);
-    ui_draw_icon_0d_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 4, y + 28);
-    ui_draw_icon_0c_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 96, y + 28);
+    text_draw_plain(&ot[SWAP_LAYER_CURSOR - 3], text, x + 32, y + 54);
+    ui_draw_icon_0d_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 4, y + 54);
+    ui_draw_icon_0c_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 96, y + 54);
 }
 
 /* Move part of a stack, or stack onto the same item. Returns 1 when it handled the pair, with
@@ -226,7 +226,7 @@ static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *s
         return 1;
     }
     if (to == SPOT_HELD_ITEM) {
-        if (second->id != 0 || amount > 1) {
+        if (second->id != 0) {
             return 1;
         }
         amount = 1;
