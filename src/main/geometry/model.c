@@ -864,19 +864,53 @@ done:
 
 /* The clip bands reach this far left of the screen: the tests add it to x. */
 #define CLIP_BAND_MARGIN 19
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Widescreen (enhancement, set by the host): pixels of the picture shown left and right of the 320 wide
+ * one, 0 when off. The host owns it; the drawing band and the view frustum grow by it. */
+extern s32 vbtn_wide_px;
+#endif
 
 /* Screen clip tests on the x of a packed XY word (its low halfword). The drawing band is
  * x in [-19, 320), the wide band [-19, 400). */
 static inline s32 near_x(s16 x) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    return (u16)(x + CLIP_BAND_MARGIN + vbtn_wide_px) < 320 + CLIP_BAND_MARGIN + 2 * vbtn_wide_px;
+#else
     return (u16)(x + CLIP_BAND_MARGIN) < 320 + CLIP_BAND_MARGIN;
+#endif
 }
 
 static inline s32 wide_x(s16 x) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    return (u16)(x + CLIP_BAND_MARGIN + vbtn_wide_px) < 400 + CLIP_BAND_MARGIN + 2 * vbtn_wide_px;
+#else
     return (u16)(x + CLIP_BAND_MARGIN) < 400 + CLIP_BAND_MARGIN;
+#endif
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Widescreen: does the x span of the corners reach into the widened band? The original tests ask
+ * for a corner inside the band, so a polygon wider than the band that crosses it with every corner
+ * outside is dropped and leaves a hole at the edge of the wider picture. */
+static s32 model_clip_x_span(s32 x0, s32 x1, s32 x2, s32 x3) {
+    s32 lo = (s16)x0, hi = lo, i;
+    s32 x[3];
+
+    x[0] = (s16)x1;
+    x[1] = (s16)x2;
+    x[2] = (s16)x3;
+    for (i = 0; i < 3; i++) {
+        if (x[i] < lo) lo = x[i];
+        if (x[i] > hi) hi = x[i];
+    }
+    return hi >= -CLIP_BAND_MARGIN - vbtn_wide_px && lo < 320 + vbtn_wide_px;
+}
+#endif
 static s32 model_clip_test3(s32 a, s32 b, s32 c) {
     s16 x;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (vbtn_wide_px > 0) return model_clip_x_span(a, b, c, c);
+#endif
 
     if (!wide_x(a + 1) && !wide_x(b + 1) && !wide_x(c + 1)) {
         return 0;
@@ -892,6 +926,9 @@ static s32 model_clip_test3(s32 a, s32 b, s32 c) {
 /* Is any of the four screen corners inside the drawing band? */
 static s32 model_clip_test4(s32 x0, s32 x1, s32 x2, s32 x3) {
     s16 x;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (vbtn_wide_px > 0) return model_clip_x_span(x0, x1, x2, x3);
+#endif
 
     if (x0 == 0) x = 0;
     x = x0;
@@ -925,8 +962,15 @@ static void camera_frustum_setup(VECTOR *eye, VECTOR *target) {
     view_direction.vz = eye->vz - normal.vz * 2;
     m[2] = GsIDMATRIX;
     m[3] = GsIDMATRIX;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* The side planes are about 9.5 degrees off the view axis (tan = 160 / projection distance), so
+     * for a wider picture the angle grows in proportion to its width. */
+    RotMatrixY(2048 + (frustum_angles[0] - 2048) * (320 + 2 * vbtn_wide_px) / 320, &m[0]);
+    RotMatrixY(frustum_angles[1] * (320 + 2 * vbtn_wide_px) / 320, &m[1]);
+#else
     RotMatrixY(frustum_angles[0], &m[0]);
     RotMatrixY(frustum_angles[1], &m[1]);
+#endif
     RotMatrixX(frustum_angles[2], &m[2]);
     RotMatrixX(frustum_angles[3], &m[3]);
     PushMatrix();

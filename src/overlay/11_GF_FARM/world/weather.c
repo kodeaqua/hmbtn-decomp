@@ -14,6 +14,9 @@
 #include "ui_icons.h"
 #include "villager.h"
 #include "weather.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+extern s32 vbtn_wide_px; /* the host: pixels shown beside the 320 wide picture, 0 when off */
+#endif
 
 typedef struct {
     s16 season;
@@ -457,7 +460,12 @@ static void particle_respawn(FarmParticle *particle) {
     base &= 0xFFFF;
     particle->delay = rand_range(base) + add8;
     rand_range(base);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* Widescreen: rain and snow start across the wider picture too (vbtn_wide_px is 0 when off). */
+    particle->x = rand_range(add0 + 2 * vbtn_wide_px) + add6 - vbtn_wide_px;
+#else
     particle->x = rand_range(add0) + add6;
+#endif
     rand_range(base);
     particle->y = rand_range(add4) + add2;
     particle->age = 0;
