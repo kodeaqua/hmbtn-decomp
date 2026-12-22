@@ -140,10 +140,27 @@ void farm_run_frame_subsystems(void)
         scroll_camera_draw();
         SCRATCHPAD_STACK_ENTER();
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        extern void vbtn_motion_farm_player(int x, int y, int z, int facing, int animation);
-        vbtn_motion_farm_player(game_state.player.position.vx, game_state.player.position.vy,
-                               game_state.player.position.vz, game_state.player.facing38,
-                               game_state.player.secondSprite.animation);
+        extern void vbtn_motion_farm_player(int x, int y, int z, int facing, int animation,
+                                            int screen_x, int screen_y);
+        extern void vbtn_motion_player_sprites(const void *sprite, const void *body);
+        const FarmPlayer *player = &game_state.player;
+        const VECTOR *position = &player->position;
+        SVECTOR anchor = {position->vx + 150, position->vy - 100, position->vz - 150, 0};
+        FarmScreenXY screen;
+        // Match player_draw's projection. Keep carried items and their owner on the same page.
+        if (!(player->stateFlags & (PLAYER_FLAG_SHOWING_ITEM | PLAYER_FLAG_RIDING |
+                                   PLAYER_FLAG_AIRBORNE)) &&
+            gte_project_vertex(&screen, &anchor) != 0)
+        {
+            vbtn_motion_farm_player(position->vx, position->vy, position->vz, player->facing38,
+                                    player->secondSprite.animation, screen.x, screen.y);
+            vbtn_motion_player_sprites(&player->sprite, &player->secondSprite);
+        }
+        else
+        {
+            vbtn_motion_farm_player(position->vx, position->vy, position->vz, player->facing38,
+                                    player->secondSprite.animation, 32767, 32767);
+        }
 #endif
         player_draw(&game_state.player.position, 1);
         thrown_items_update();
