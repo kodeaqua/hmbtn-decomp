@@ -1061,4 +1061,77 @@ s32 item_is_wool(s16 id) {
     if ((u16)(id - ITEM_WOOL_S) < 3 || id == ITEM_WOOL_G) return 1;
     return 0;
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Rucksack stacking (an enhancement). The limit is the one of the game's own boxes. A record is
+ * valid when its id is not 0 and its count is at least 1; a count of 0 on a filled record is read
+ * as 1, as the rest of the game does. */
+static s32 stored_item_count_of(FarmStoredItem *item) {
+    return item->count < 1 ? 1 : item->count;
+}
+
+/* 1 when an item kind may stack: crops, dishes and seeds. Tools and the rest never do. */
+s32 stored_item_stackable(s16 id) {
+    s32 category = item_category(id);
+    return category == ITEM_CATEGORY_CROP || category == ITEM_CATEGORY_SEED;
+}
+
+/* 1 when `src` may join the stack in `dst`: the same item and modifier, on a kind that stacks. */
+s32 stored_item_can_stack(FarmStoredItem *dst, FarmStoredItem *src) {
+    return dst->id != 0 && dst->id == src->id && dst->modifier == src->modifier &&
+           stored_item_stackable(dst->id);
+}
+
+/* Move up to `amount` of `src` into `dst` (empty, or a stack `src` can join, which keeps to the
+ * limit) and return how many moved, 0 when nothing could. A source left with none is cleared
+ * whole, so no record is left with an id and no count. */
+s32 stored_item_move_count(FarmStoredItem *src, FarmStoredItem *dst, s32 amount) {
+    s32 have;
+    s32 room;
+
+    if (src->id == 0 || amount < 1) {
+        return 0;
+    }
+    have = stored_item_count_of(src);
+    if (amount > have) {
+        amount = have;
+    }
+    if (dst->id == 0) {
+        room = STORED_ITEM_STACK_MAX;
+    } else if (stored_item_can_stack(dst, src)) {
+        room = STORED_ITEM_STACK_MAX - stored_item_count_of(dst);
+    } else {
+        return 0;
+    }
+    if (amount > room) {
+        amount = room;
+    }
+    if (amount < 1) {
+        return 0;
+    }
+    if (dst->id == 0) {
+        stored_item_set(dst, src->id, src->modifier, amount);
+    } else {
+        dst->count = stored_item_count_of(dst) + amount;
+    }
+    if (have - amount < 1) {
+        stored_item_clear(src);
+    } else {
+        src->count = have - amount;
+    }
+    return amount;
+}
+
+/* The slot among the first `slots` of `table` whose stack takes all of `item`, or -1. */
+s32 stored_item_stack_slot(FarmStoredItem *table, s32 slots, FarmStoredItem *item) {
+    s32 i;
+
+    for (i = 0; i < slots; i++) {
+        if (stored_item_can_stack(&table[i], item) &&
+            stored_item_count_of(&table[i]) + stored_item_count_of(item) <= STORED_ITEM_STACK_MAX) {
+            return i;
+        }
+    }
+    return -1;
+}
+#endif
 

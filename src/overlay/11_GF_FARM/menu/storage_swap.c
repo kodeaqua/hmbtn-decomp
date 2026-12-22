@@ -22,6 +22,9 @@
 #include "text.h"
 #include "text_bank.h"
 #include "ui_icons.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "window_frame.h"
+#endif
 
 /* A frame rectangle. */
 typedef struct FarmFrameRect {
@@ -96,6 +99,111 @@ static s32 storage_swap_cursor = 0;
 static s32 storage_swap_pick = 0;
 
 static s32 storage_swap_marked = SPOT_NONE;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Rucksack stacking: the popup that asks how many of a stack to move. */
+#define SWAP_AMOUNT 4
+static s32 storage_swap_amount = 0;  /* how many to move from the marked spot, 0 for all */
+static s16 storage_amount_value = 1;
+
+/* Open the amount popup when the spot under the cursor holds a stack of 2 or more. */
+static s32 storage_amount_begin(void) {
+    FarmStoredItem *item = storage_spot_item(storage_swap_cursor);
+
+    storage_swap_amount = 0;
+    if (item->id == 0 || !stored_item_stackable(item->id) || item->count < 2) {
+        return 0;
+    }
+    storage_amount_value = item->count;
+    storage_swap_state = SWAP_AMOUNT;
+    return 1;
+}
+
+/* The popup: left and right change the amount by 1, up and down by 10, wrapping between 1 and the
+ * stack, as the shops do. Cross takes it and marks the spot, circle cancels. */
+static void storage_amount_popup(void) {
+    FarmStoredItem *item = storage_spot_item(storage_swap_cursor);
+    u16 text[8];
+    u_long *ot = current_frame->otTags[0];
+    s16 limit = item->count;
+    s16 x = 102;
+    s16 y = 84;
+
+    if (input_pad1->triggered & PAD_RIGHT) {
+        storage_amount_value += 1;
+        sound_play(5);
+    } else if (input_pad1->triggered & PAD_LEFT) {
+        storage_amount_value -= 1;
+        sound_play(5);
+    } else if (input_pad1->triggered & PAD_UP) {
+        storage_amount_value += 10;
+        sound_play(5);
+    } else if (input_pad1->triggered & PAD_DOWN) {
+        storage_amount_value -= 10;
+        sound_play(5);
+    } else if (input_pad1->pressed & PAD_CROSS) {
+        sound_play(0);
+        storage_swap_amount = storage_amount_value;
+        storage_swap_marked = storage_swap_cursor;
+        storage_swap_state = SWAP_BROWSE;
+        return;
+    } else if (input_pad1->pressed & PAD_CIRCLE) {
+        sound_play(1);
+        storage_swap_state = SWAP_BROWSE;
+        return;
+    }
+    if (storage_amount_value > limit) {
+        storage_amount_value = 1;
+    }
+    if (storage_amount_value <= 0) {
+        storage_amount_value = limit;
+    }
+    window_frame_draw(&ot[SWAP_LAYER_CURSOR - 1], x, y, 116, 48);
+    picture_cell_build_prim(item->id, 0, &ot[SWAP_LAYER_CURSOR - 2], x + 58, y + 14, PICTURE_CELL_CENTER);
+    *text_format_number(storage_amount_value, text, 3) = 0xFFFF;
+    text_list_append(text, LOCALIZED_NAME(text_bank.names.units));
+    text_draw_plain(&ot[SWAP_LAYER_CURSOR - 3], text, x + 32, y + 28);
+    ui_draw_icon_0d_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 4, y + 28);
+    ui_draw_icon_0c_phase(&ot[SWAP_LAYER_CURSOR - 3], x + 96, y + 28);
+}
+
+/* Move part of a stack, or stack onto the same item. Returns 1 when it handled the pair, with
+ * *refused set; 0 leaves it to the game's own rules. The hand item stays single: only one unit goes
+ * into it, so no use of it can leave a remainder behind. */
+static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *second, s32 to,
+                              s32 *refused) {
+    s32 amount = storage_swap_amount;
+    s32 moved;
+
+    if (first->id == 0 && second->id != 0) {
+        return storage_stack_move(second, to, first, from, refused);
+    }
+    if (first->id == 0 || !stored_item_stackable(first->id)) {
+        return 0;
+    }
+    if (second->id != 0 && !stored_item_can_stack(second, first)) {
+        return 0;
+    }
+    if (to == SPOT_HELD_TOOL && item_category(first->id) != ITEM_CATEGORY_SEED) {
+        return 0;
+    }
+    *refused = 1;
+    if (second->id == 0 && !storage_spot_is_held(to) && item_class_word_negative(first->id) == 0) {
+        return 1;
+    }
+    if (to == SPOT_HELD_ITEM) {
+        if (second->id != 0 || amount > 1) {
+            return 1;
+        }
+        amount = 1;
+    }
+    moved = stored_item_move_count(first, second, amount != 0 ? amount : STORED_ITEM_STACK_MAX);
+    if (moved != 0) {
+        *refused = 0;
+        storage_swap_amount = 0;
+    }
+    return 1;
+}
+#endif
 #ifdef VBTN_NATIVE
 static int storage_spot_valid(s32 spot, s32 slots)
 {
@@ -120,6 +228,9 @@ static void storage_swap_reset(void) {
     storage_swap_cursor = 0;
     storage_swap_pick = 0;
     storage_swap_marked = SPOT_NONE;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    storage_swap_amount = 0;
+#endif
 }
 
 /* Open the spot-swap screen from idle. */
@@ -249,6 +360,12 @@ static void storage_swap_screen(void) {
     } else {
         dir = 0;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (storage_swap_state == SWAP_AMOUNT) {
+        storage_amount_popup();
+        return;
+    }
+#endif
     if (storage_swap_state != SWAP_BROWSE) {
         storage_item_message(storage_spot_item(storage_swap_cursor));
         return;
@@ -276,8 +393,17 @@ static void storage_swap_screen(void) {
             }
             sound_play(1);
             storage_swap_marked = SPOT_NONE;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            storage_swap_amount = 0;
+#endif
         } else if (input_pad1->pressed & PAD_CROSS) {
             if (storage_swap_marked == SPOT_NONE) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                if (storage_amount_begin()) {
+                    sound_play(0);
+                    return;
+                }
+#endif
                 sound_play(0);
                 storage_swap_marked = storage_swap_cursor;
             } else {
@@ -351,6 +477,15 @@ static s32 storage_swap_spots(s32 from, s32 to) {
     }
     first = storage_spot_item(from);
     second = storage_spot_item(to);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    {
+        s32 refused;
+
+        if (storage_stack_move(first, from, second, to, &refused)) {
+            return refused;
+        }
+    }
+#endif
     if (first->id == 0) {
         if (second->id == 0) {
             return 0;
@@ -470,7 +605,11 @@ static void storage_draw_spot(u_long *ot, s32 index, FarmStoredItem *item) {
         return;
     }
     picture_cell_build_prim(item->id, 0, ot, storage_spots[index].x, storage_spots[index].y, PICTURE_CELL_CENTER);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (stored_item_stackable(item->id) && (item_category(item->id) == ITEM_CATEGORY_SEED || item->count >= 2)) {
+#else
     if (item_category(item->id) == 2) {
+#endif
         item_anim_draw(&current_frame->otTags[0][SWAP_LAYER_COUNTS], storage_spots[index].x,
                       storage_spots[index].y, item->count);
     }

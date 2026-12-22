@@ -113,6 +113,13 @@ s32 item_is_milk(s16 id);
 s32 item_is_wool(s16 id);
 
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#define STORED_ITEM_STACK_MAX 99
+s32 stored_item_stackable(s16 id);
+s32 stored_item_can_stack(FarmStoredItem *dst, FarmStoredItem *src);
+s32 stored_item_move_count(FarmStoredItem *src, FarmStoredItem *dst, s32 amount);
+s32 stored_item_stack_slot(FarmStoredItem *table, s32 slots, FarmStoredItem *item);
+#endif
 /* The picture row an item falls in: ITEM_FLAG_TOOL (tools and seeds), ITEM_FLAG_PICKUP |
  * ITEM_FLAG_BIT8 (pickups), or anything else. */
 enum PictureRow {

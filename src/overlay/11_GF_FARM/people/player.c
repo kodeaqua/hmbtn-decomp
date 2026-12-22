@@ -1642,6 +1642,17 @@ static s32 player_run_action(FarmPlayer *player)
         player_reset_pose();
         return 0;
     case PLAYER_MODE_STORE_ITEM:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (!item_is_print(player->held[HELD_ITEM].id) &&
+            stored_item_stack_slot(player->items, player->itemSlots, &player->held[HELD_ITEM]) >= 0)
+        {
+            stored_item_move_count(&player->held[HELD_ITEM],
+                                   &player->items[stored_item_stack_slot(player->items, player->itemSlots,
+                                                                         &player->held[HELD_ITEM])],
+                                   STORED_ITEM_STACK_MAX);
+        }
+        else
+#endif
         if (!item_is_print(player->held[HELD_ITEM].id))
         {
             stored_item_copy(&player->items[player->itemSlots - 1], &player->held[HELD_ITEM]);
@@ -4530,6 +4541,17 @@ static s32 stored_item_table_exchange(FarmStoredItem *current, s32 count, FarmSt
     switch (mode)
     {
     case 0:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* A stack gives the hand one unit and keeps the rest. */
+        if (current == game_state.player.items && other->id == 0 && current->count >= 2 &&
+            stored_item_stackable(current->id))
+        {
+            *other = *current;
+            other->count = 1;
+            current->count--;
+            return -1;
+        }
+#endif
         saved = *current;
 
         current->id = 0;
@@ -4806,7 +4828,12 @@ static void player_carry_tick(void)
         return;
     }
     player_compact_items();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (player->items[player->itemSlots - 1].id == 0 ||
+        stored_item_stack_slot(player->items, player->itemSlots, &player->held[HELD_ITEM]) >= 0)
+#else
     if (player->items[player->itemSlots - 1].id == 0)
+#endif
     {
         sound_play(8);
         player_set_mode(player, PLAYER_MODE_STORE_ITEM, player->facing38 + 0x1D, -2);
