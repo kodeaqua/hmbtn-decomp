@@ -109,6 +109,8 @@ static s16 storage_amount_value = 1;
 /* 1 when the screen was opened facing the shipping bin: the held-tool frame then takes items to
  * ship, as tools are never shipped and the frame has no other use there. */
 static s32 storage_swap_bin = 0;
+static u16 storage_bin_title[] = {0x0012, 0x0027, 0x0028, 0x002F, 0x002F, 0x0028, 0x002D,
+                                  0x0026, 0x0FFD, 0x0001, 0x0028, 0x002D, 0xFFFF};
 
 void storage_swap_set_bin(s32 bin) {
     storage_swap_bin = bin;
@@ -398,9 +400,7 @@ static void storage_swap_screen(void) {
                       storage_swap_frames[i].w, storage_swap_frames[i].h);
     }
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-    if (!storage_swap_bin) {
-        text_draw_plain(text, LOCALIZED(text_bank.messages.swap_equip), 29, 20);
-    }
+    text_draw_plain(text, storage_swap_bin ? storage_bin_title : LOCALIZED(text_bank.messages.swap_equip), 29, 20);
 #else
     text_draw_plain(text, LOCALIZED(text_bank.messages.swap_equip), 29, 20);
 #endif

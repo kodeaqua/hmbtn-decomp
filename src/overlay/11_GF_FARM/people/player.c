@@ -3265,6 +3265,16 @@ static s32 player_start_request(FarmPlayer *player, u16 flags)
     {
         return 0;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if ((flags & PAD_CROSS) && player->held[HELD_ITEM].id == 0 && player_near_shipping(player))
+    {
+        storage_swap_begin();
+        storage_swap_set_bin(1);
+        game_state.globalFlags |= GLOBAL_FLAG_MENU_OPEN;
+        game_state.globalFlags |= GLOBAL_FLAG_PAUSED;
+        return 1;
+    }
+#endif
     if (flags & PAD_TRIANGLE)
     {
         storage_swap_begin();
