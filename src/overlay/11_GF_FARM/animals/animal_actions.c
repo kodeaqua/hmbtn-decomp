@@ -186,7 +186,11 @@ void farm_action_clear(void *arg) {
 
 /* Pick a random slot and discard it. */
 s32 farm_action_pick_slot(u16 arg) {
+#ifdef VBTN_NATIVE
+    return farm_pick_random_slot(arg);
+#else
     farm_pick_random_slot(arg);
+#endif
 }
 
 /* Event 0x15B: when clock_is_pending reports 1, estateFlags has ESTATE_FLAG_DOG_WALK and

@@ -103,7 +103,13 @@ typedef s32 (*CellFromWorldToolClear)(s32 *, u16 *, u16 *);
 typedef s32 (*WorldToCellHandler)(VECTOR *, s16 *, s16 *);
 
 /* Hop steps indexed [row][facing]: row 0 while the jump crouches, row 1 otherwise. */
+#ifdef VBTN_NATIVE
+/* Row 1 is read 48 bytes past move_steps_large, which on the PS1 is the unnamed hop_steps; the
+ * linker here orders data by name, so name it. */
+#define HOPS ((FarmHopStep *[2]){(FarmHopStep *)move_steps_large, hop_steps})
+#else
 #define HOPS ((FarmHopStep(*)[12])move_steps_large)
+#endif
 
 /* Tool experience: the base gain, and the gain of a committed move. */
 #define TOOL_EXP_BASE 40
@@ -333,7 +339,14 @@ s16 tool_charge_tint_ids[6] = {0x00DF, 0x00DA, 0x00DD, 0x00DB, 0x00DC, 0x0000};
 
 s16 tool_tint_modifier_alt_ids[6] = {0x0063, 0x0059, 0x00A3, 0x005A, 0x005B, 0x0000};
 
+#ifdef VBTN_NATIVE
+/* player_probe_target indexes this table up to 63 (kinds 0x18 and 0x38), which on the PS1 runs on
+ * through move_steps_large, move_steps_riding, hop_steps and the first 16 numbers of facing_reach.
+ * The 64 numbers in that order: small(16), large(16), riding(8), hop_steps(8), facing_reach(16). */
+s16 move_steps_small[64] = {0, 0, 0, 0, 0, 0, 0, 0, 0, -41, -41, 0, 0, 41, 41, 0, 0, -73, -73, 0, 0, 73, 73, 0, 0, -128, -128, 0, 0, 128, 128, 0, 0, -112, -112, 0, 0, 112, 112, 0, 0, -51, -51, 0, 0, 51, 51, 0, 0, -224, -224, 0, 0, 224, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+#else
 s16 move_steps_small[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, -41, -41, 0, 0, 41, 41, 0};
+#endif
 
 s16 move_steps_large[16] = {
     0,
@@ -3403,7 +3416,12 @@ static s32 player_confirm_action(FarmPlayer *player, s32 buttons)
     {
         return 0;
     }
+#ifdef VBTN_NATIVE
+    /* the PS1 leaves `player` in a0 here; x86 reads the callee's argument from the stack */
+    if (player_advance_state(player))
+#else
     if (((s32 (*)())player_advance_state)())
+#endif
     {
         return 1;
     }
