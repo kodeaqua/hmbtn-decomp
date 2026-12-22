@@ -56,6 +56,8 @@ def unpack(members: list[Member], bin_path: Path, hdt_path: Path, out: Path) -> 
         raise SystemExit(f"{hdt_path}: the offsets do not span {bin_path}")
     if any(offset % SECTOR for offset in offsets):
         raise SystemExit(f"{hdt_path}: an offset is not sector-aligned")
+    if any(start > end for start, end in zip(offsets, offsets[1:])):
+        raise SystemExit(f"{hdt_path}: offsets are out of order")
     out.mkdir(parents=True, exist_ok=True)
     for member, start, end in zip(members, offsets, offsets[1:]):
         (out / member.file).write_bytes(data[start:end])

@@ -544,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("extract", help="the disc's files and licence into a directory")
     p.add_argument("disc", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p = commands.add_parser("list-files", help="list the files extracted for a layout")
+    p.add_argument("layout", type=Path)
     p = commands.add_parser("build", help="an image from a layout and its files")
     p.add_argument("layout", type=Path)
     p.add_argument("--files", type=Path, required=True)
@@ -553,6 +555,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "extract":
         extract(args.disc, args.out)
+    elif args.command == "list-files":
+        layout = load_layout(args.layout)
+        print(layout.license)
+        for entry in _entries(layout.root):
+            if entry.kind in ("data", "mixed"):
+                print(entry.path)
     else:
         replace = {}
         for item in args.replace:

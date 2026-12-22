@@ -34,7 +34,8 @@ set(PSX_LD_FLAGS -EL --no-check-sections -nostdlib --no-warn-rwx-segments)
 set(PSX_COMPILE_TOOLS
     ${CMAKE_SOURCE_DIR}/tools/psx_cc.py
     ${CMAKE_SOURCE_DIR}/tools/psx_bss.py
-    ${CMAKE_SOURCE_DIR}/tools/maspsx/maspsx.py)
+    ${CMAKE_SOURCE_DIR}/tools/maspsx/maspsx.py
+    ${CMAKE_SOURCE_DIR}/tools/maspsx/maspsx/__init__.py)
 
 # The overlays' load regions: an overlay names its region in its psx_overlay().
 psx_overlay_region(low 0x800B7E20)   # where the EXE's .bss ends
