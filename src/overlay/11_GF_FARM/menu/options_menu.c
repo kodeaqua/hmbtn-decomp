@@ -504,12 +504,12 @@ static void vbtn_farm_settings_draw(void)
         {"Display", "Audio", "Graphics"},
         {"Window mode", "Resolution", "FPS"},
         {"Mute"},
-        {"Smoothing", "Renderer"}
+        {"Smoothing", "Sprite scaling", "Renderer"}
     };
-    static const int rows[] = {4, 3, VBTN_FIXED_DISPLAY ? 1 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 2};
+    static const int rows[] = {4, 3, VBTN_FIXED_DISPLAY ? 1 : 3, 1, VBTN_FIXED_DISPLAY ? 2 : 3};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
     static const int settings[][4] = {
-        {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 3}
+        {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -635,7 +635,7 @@ static void vbtn_farm_settings_draw(void)
                     VBTN_FIXED_DISPLAY ? 43 : 56, 168);
     vbtn_text_label(help, "Button: Select Item", 56, 180);
     vbtn_text_label(help, "Button: Go Back", 56, 192);
-    if (page == VANILLA_GRAPHICS && row == 1)
+    if (page == VANILLA_GRAPHICS && row == 2)
         vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
     else if (failed)
         vbtn_text_label(help, "Change failed", 43, 205);
