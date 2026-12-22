@@ -54,6 +54,11 @@
 #define ESTATE_SCREEN_BOX_WIDTH 419
 #define ESTATE_SCREEN_BOX_TOP (-49)
 #define ESTATE_SCREEN_BOX_HEIGHT 339
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Widescreen (enhancement, set by the host): pixels shown left and right of the 320 wide picture, 0 when
+ * off. The sprites' box grows by it on both sides. */
+extern s32 vbtn_wide_px;
+#endif
 
 /* The bins of the shipment counts: the eggs, milk, wool, mayonnaise, cheese, yarn, fish
  * and the three grasses follow the fifteen crops. */
@@ -1762,7 +1767,11 @@ static s32 estate_season_bit(void) {
 /* Whether a projected point lies inside the screen box that the sprites are drawn in. */
 int estate_point_on_screen(s32 x, s32 y) {
     int result = 0;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if ((u32)(x - ESTATE_SCREEN_BOX_LEFT + vbtn_wide_px) < ESTATE_SCREEN_BOX_WIDTH + 2 * vbtn_wide_px) result = (u32)(y - ESTATE_SCREEN_BOX_TOP) < ESTATE_SCREEN_BOX_HEIGHT;
+#else
     if ((u32)(x - ESTATE_SCREEN_BOX_LEFT) < ESTATE_SCREEN_BOX_WIDTH) result = (u32)(y - ESTATE_SCREEN_BOX_TOP) < ESTATE_SCREEN_BOX_HEIGHT;
+#endif
     return result;
 }
 

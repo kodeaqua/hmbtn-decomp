@@ -942,7 +942,13 @@ done:
 /* Find the cells of two opposite corners of the square 3600 units either side of the
  * scroll centre, clamped to the grid. out[0] and out[1] are the first corner's column
  * and row; out[2] and out[3] the second's. */
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+extern s32 vbtn_wide_px;
+#endif
 static void field_square_cells(s32 *out) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    s32 reachX;
+#endif
     s32 pass;
     s32 worldX;
     s32 worldZ;
@@ -953,7 +959,19 @@ static void field_square_cells(s32 *out) {
 
     centreX = farm_area.mode.scroll.centre.vx;
     centreZ = farm_area.mode.scroll.centre.vz;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    reachX = 3600 * (320 + 2 * vbtn_wide_px) / 320;
+#endif
     for (pass = 0; pass < 2; pass++) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (pass != 0) {
+            worldX = centreX + reachX;
+            worldZ = centreZ - 3600;
+        } else {
+            worldX = centreX - reachX;
+            worldZ = centreZ + 3600;
+        }
+#else
         if (pass != 0) {
             worldX = centreX + 3600;
             worldZ = centreZ - 3600;
@@ -961,6 +979,7 @@ static void field_square_cells(s32 *out) {
             worldX = centreX - 3600;
             worldZ = centreZ + 3600;
         }
+#endif
         column = (worldX + 4400) / 400;
         row = (worldZ - 1600) / -400;
         if (column < 0) {
