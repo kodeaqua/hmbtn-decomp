@@ -12,6 +12,14 @@
 
 /* Run code on the scratchpad stack, so the hottest call-heavy paths keep their
  * stack frames in fast RAM. */
+#ifdef VBTN_NATIVE
+/* Native calls keep the host stack. The game uses the return address as a caller tag. */
+#define SCRATCHPAD_STACK_ENTER() ((void)0)
+#define SCRATCHPAD_STACK_LEAVE() ((void)0)
+#define SAVE_RETURN_ADDRESS(where) (*(where) = (int)__builtin_return_address(0))
+void vbtn_debugger_poll(void);
+#define pollhost() vbtn_debugger_poll()
+#else
 #define SCRATCHPAD_STACK_ENTER()                                        \
     {                                                                   \
         __asm__ volatile("move $8,%0" ::"r"(SCRATCHPAD_STACK_TOP) : "$8", "memory"); \
@@ -34,5 +42,6 @@
 
 /* The SN Systems host-debugger poll; a no-op trap under no debugger. */
 #define pollhost() __asm__ volatile("break 1024")
+#endif
 
 #endif
