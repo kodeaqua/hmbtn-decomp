@@ -3610,7 +3610,21 @@ static void title_fill_field_layout(s32 layout) {
         source = title_layout2_cells;
         break;
     case TITLE_LAYOUT_DEMO:
+#ifdef VBTN_NATIVE
+        /* The demo field reads 1125 cells from title_layout3_cells, which on the PS1 runs on without a
+         * gap into D_800BC998 and D_800BCAEC; the linker here places them apart, so join them. */
+        source = ({
+            static u16 cells[362 + 170 + 642];
+            u16 *parts[] = {title_layout3_cells, D_800BC998, D_800BCAEC};
+            s32 sizes[] = {362, 170, 642}, k = 0, p, i;
+            for (p = 0; p < 3; p++)
+                for (i = 0; i < sizes[p]; i++)
+                    cells[k++] = parts[p][i];
+            cells;
+        });
+#else
         source = title_layout3_cells;
+#endif
         break;
     case TITLE_LAYOUT_NEW_0:
     default:

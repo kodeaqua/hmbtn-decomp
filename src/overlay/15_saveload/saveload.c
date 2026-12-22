@@ -715,12 +715,28 @@ static SaveSlotRecord save_slot_records[3];
 static u8 saveload_unused_801377A0[128];
 static s16 save_slot_status[4];
 static u8 *save_icon_base;
+#ifdef VBTN_NATIVE
+/* On the PS1 these five sit back to back as one SAVE_FILE_BYTES block that the game clears with one
+ * memset(save_file_header, 0, SAVE_FILE_BYTES), checksums as one and reads save_image from at +0x280.
+ * The linker here sorts statics apart, so make the block and name its parts at their PS1 offsets:
+ * header 0x80, three icon frames of 0x80, slot record 0x80, then the image. */
+static u8 save_file_region[SAVE_FILE_BYTES] __attribute__((aligned(4)));
+#define save_file_header save_file_region
+#define save_icon_frame_0 (*(IconFrame *)(save_file_region + 0x80))
+#define save_icon_frame_1 (*(IconFrame *)(save_file_region + 0x100))
+#define save_icon_frame_2 (*(IconFrame *)(save_file_region + 0x180))
+#define save_slot_record (save_file_region + 0x200)
+#define save_image_data (save_file_region + 0x280)
+_Static_assert(sizeof(IconFrame) == 0x80, "the icon frames sit 0x80 apart in the save file block");
+_Static_assert(SAVE_FILE_BYTES == 0x9690, "the save file block is 0x9690 bytes");
+#else
 static u8 save_file_header[0x80];
 static IconFrame save_icon_frame_0;
 static IconFrame save_icon_frame_1;
 static IconFrame save_icon_frame_2;
 static u8 save_slot_record[0x80];
 static u8 save_image_data[0x9690 - 0x280];
+#endif
 static char save_file_name_buf[32];
 static u16 save_name_line[24];
 static SaveHeader save_header;

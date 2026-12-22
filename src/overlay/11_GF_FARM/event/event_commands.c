@@ -2208,6 +2208,9 @@ s32 event_cmd_publish_offset(s16 index, CharacterId character, s32 direction, s3
     FarmEstateRecord *record;
     VECTOR *source;
     Offset3 offset;
+#ifdef VBTN_NATIVE
+    offset.x = offset.y = offset.z = 0; /* the PS1 leaves it unset when the heading is not 0..3 */
+#endif
     u16 side;
 
     record = &game_state.runs.records[ESTATE_RUN_ITEMS][index];
@@ -3701,6 +3704,9 @@ s32 event_cmd_walk_actors(s16 step, s16 who, s32 unused2, s32 unused3)
     s32 slot;
     s32 i;
     s32 progress;
+#ifdef VBTN_NATIVE
+    progress = script_vars[step].value; /* the PS1 writes stack garbage when no actor walks */
+#endif
 
     actors = scene_actor_ids;
     actors.ids[1][4] = script_vars[who].half;
