@@ -114,6 +114,26 @@ void storage_swap_set_bin(s32 bin) {
     storage_swap_bin = bin;
 }
 
+/* The item last put in the hand, so the next pull-out continues with the same one, and whether the
+ * hand just took a unit from a stack, so the pull-out animation plays when the screen closes. */
+static s16 storage_hand_pref = 0;
+static s32 storage_hand_pulled = 0;
+
+void storage_swap_note_hand(s16 id) {
+    storage_hand_pref = id;
+}
+
+s16 storage_swap_hand_pref(void) {
+    return storage_hand_pref;
+}
+
+s32 storage_swap_take_pulled(void) {
+    s32 pulled = storage_hand_pulled;
+
+    storage_hand_pulled = 0;
+    return pulled;
+}
+
 /* Ship `from` (an item spot) through the held-tool frame. Returns 1 when refused, 0 when shipped.
  * Only items with a price go: no tools, no tool-row spots, no empty spots. */
 static s32 storage_ship(FarmStoredItem *item, s32 spot) {
@@ -235,6 +255,10 @@ static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *s
     if (moved != 0) {
         *refused = 0;
         storage_swap_amount = 0;
+        if (to == SPOT_HELD_ITEM) {
+            storage_hand_pref = second->id;
+            storage_hand_pulled = 1;
+        }
     }
     return 1;
 }
@@ -373,7 +397,13 @@ static void storage_swap_screen(void) {
         window_frame_draw_at(&current_frame->otTags[0][SWAP_LAYER_FRAMES], 1, storage_swap_frames[i].x, storage_swap_frames[i].y,
                       storage_swap_frames[i].w, storage_swap_frames[i].h);
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (!storage_swap_bin) {
+        text_draw_plain(text, LOCALIZED(text_bank.messages.swap_equip), 29, 20);
+    }
+#else
     text_draw_plain(text, LOCALIZED(text_bank.messages.swap_equip), 29, 20);
+#endif
     text_draw_plain(text, LOCALIZED(text_bank.messages.swap_rucksack), 29, 94);
     storage_draw_spot(rows, SPOT_HELD_TOOL, &game_state.player.held[HELD_TOOL]);
     storage_draw_spot(rows, SPOT_HELD_ITEM, &game_state.player.held[HELD_ITEM]);
@@ -388,6 +418,12 @@ static void storage_swap_screen(void) {
         storage_draw_spot(rows, i + SPOT_TOOL_FIRST, &game_state.player.tools[i]);
         storage_draw_spot(rows, i + SPOT_ITEM_FIRST, &game_state.player.items[i]);
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (storage_swap_bin) {
+        item_effect_submit(&current_frame->otTags[0][SWAP_LAYER_MARK], storage_spots[SPOT_HELD_TOOL].x,
+                           storage_spots[SPOT_HELD_TOOL].y);
+    }
+#endif
     if (storage_swap_marked != SPOT_NONE) {
         dir = SPOT_LINKS_MARKED;
         item_effect_submit(&current_frame->otTags[0][SWAP_LAYER_MARK],

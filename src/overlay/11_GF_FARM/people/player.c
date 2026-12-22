@@ -478,6 +478,15 @@ void player_frame_update(void)
     {
         player_refresh_carry_state(player);
         player->stateFlags &= ~PLAYER_FLAG_REFRESH_HELD;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (storage_swap_take_pulled() && player->held[HELD_ITEM].id != 0)
+        {
+            player_anim_state_update(player, 0xA, player->facing38 + 0xB, -2);
+            stored_item_copy(&player->shown, &player->held[HELD_ITEM]);
+            player->stateFlags |= PLAYER_FLAG_SHOWING_ITEM;
+            sound_play(7);
+        }
+#endif
     }
     if (event_flag_get(EVENT_FLAG_MORNING_MESSAGE) == 1)
     {
@@ -4561,14 +4570,36 @@ static s32 stored_item_table_exchange(FarmStoredItem *current, s32 count, FarmSt
     {
     case 0:
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        /* A stack gives the hand one unit and keeps the rest. */
-        if (current == game_state.player.items && other->id == 0 && current->count >= 2 &&
-            stored_item_stackable(current->id))
+        /* The hand takes one unit: from the stack last used when there is one, else the first. */
+        if (current == game_state.player.items && other->id == 0)
         {
-            *other = *current;
-            other->count = 1;
-            current->count--;
-            return -1;
+            FarmStoredItem *source = current;
+            s32 j;
+
+            for (j = 0; j < count && storage_swap_hand_pref() != 0; j++)
+            {
+                if (current[j].id == storage_swap_hand_pref())
+                {
+                    source = &current[j];
+                    break;
+                }
+            }
+            if (source->id != 0 && stored_item_stackable(source->id))
+            {
+                *other = *source;
+                other->count = 1;
+                if (source->count >= 2)
+                {
+                    source->count--;
+                }
+                else
+                {
+                    stored_item_clear(source);
+                    stored_item_table_compact(current, count);
+                }
+                storage_swap_note_hand(other->id);
+                return -1;
+            }
         }
 #endif
         saved = *current;
