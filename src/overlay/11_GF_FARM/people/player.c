@@ -504,6 +504,14 @@ void player_frame_update(void)
         }
     }
     player->latches &= ~PLAYER_LATCH_MARKER;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* The game's own marker (the arrow it draws over the player at a doorway) tells that the cross
+     * button opens the shipping bin: the hand is empty and the tile ahead is the shipping area. */
+    if (player->held[HELD_ITEM].id == 0 && (player_status_word & 0x80))
+    {
+        player->latches |= PLAYER_LATCH_MARKER;
+    }
+#endif
     if (player->stateFlags & PLAYER_FLAG_SCRIPTED)
     {
         farm_buttons_held = game_state.player.scriptHeld;

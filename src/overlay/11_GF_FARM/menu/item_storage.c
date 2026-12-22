@@ -1306,7 +1306,11 @@ static void item_marker_draw(u_long *ot, s32 index, FarmStoredItem *item) {
                       item_markers[index].y, item->count);
         break;
     case ITEM_CATEGORY_CROP:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (item_slot_category(index) == ITEM_SLOT_GRID || item->count >= 2) {
+#else
         if (item_slot_category(index) == ITEM_SLOT_GRID) {
+#endif
             item_anim_draw(&current_frame->otTags[0][22], item_markers[index].x,
                           item_markers[index].y, item->count);
         }
