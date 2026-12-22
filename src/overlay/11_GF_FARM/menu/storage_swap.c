@@ -24,6 +24,8 @@
 #include "ui_icons.h"
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 #include "window_frame.h"
+#include "estate.h"
+#include "event_flags.h"
 #endif
 
 /* A frame rectangle. */
@@ -104,6 +106,39 @@ static s32 storage_swap_marked = SPOT_NONE;
 #define SWAP_AMOUNT 4
 static s32 storage_swap_amount = 0;  /* how many to move from the marked spot, 0 for all */
 static s16 storage_amount_value = 1;
+/* 1 when the screen was opened facing the shipping bin: the held-tool frame then takes items to
+ * ship, as tools are never shipped and the frame has no other use there. */
+static s32 storage_swap_bin = 0;
+
+void storage_swap_set_bin(s32 bin) {
+    storage_swap_bin = bin;
+}
+
+/* Ship `from` (an item spot) through the held-tool frame. Returns 1 when refused, 0 when shipped.
+ * Only items with a price go: no tools, no tool-row spots, no empty spots. */
+static s32 storage_ship(FarmStoredItem *item, s32 spot) {
+    s32 have;
+    s32 amount;
+
+    if (spot < SPOT_HELD_ITEM || item->id == 0 || item_category(item->id) == ITEM_CATEGORY_TOOL ||
+        game_state.itemInfo[item->id].sellPrice == 0) {
+        return 1;
+    }
+    have = item->count < 1 ? 1 : item->count;
+    amount = storage_swap_amount != 0 && storage_swap_amount < have ? storage_swap_amount : have;
+    for (s32 i = 0; i < amount; i++) {
+        estate_shipment_add(item->id);
+    }
+    if (have - amount < 1) {
+        stored_item_clear(item);
+    } else {
+        item->count = have - amount;
+    }
+    storage_swap_amount = 0;
+    sound_play(0x13);
+    event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
+    return 0;
+}
 
 /* Open the amount popup when the spot under the cursor holds a stack of 2 or more. */
 static s32 storage_amount_begin(void) {
@@ -230,6 +265,7 @@ static void storage_swap_reset(void) {
     storage_swap_marked = SPOT_NONE;
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     storage_swap_amount = 0;
+    storage_swap_bin = 0;
 #endif
 }
 
@@ -478,6 +514,9 @@ static s32 storage_swap_spots(s32 from, s32 to) {
     first = storage_spot_item(from);
     second = storage_spot_item(to);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (storage_swap_bin && (from == SPOT_HELD_TOOL || to == SPOT_HELD_TOOL)) {
+        return to == SPOT_HELD_TOOL ? storage_ship(first, from) : 1;
+    }
     {
         s32 refused;
 
@@ -600,6 +639,12 @@ static FarmStoredItem *storage_spot_item(s32 spot) {
 /* Draw the marker for spot `index`; with a stored item there, place it through
  * picture_cell_build_prim and draw its count when it stacks. */
 static void storage_draw_spot(u_long *ot, s32 index, FarmStoredItem *item) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (storage_swap_bin && index == SPOT_HELD_TOOL) {
+        item_empty_marker_draw(ot, storage_spots[index].x, storage_spots[index].y);
+        return;
+    }
+#endif
     if (item->id == 0) {
         item_empty_marker_draw(ot, storage_spots[index].x, storage_spots[index].y);
         return;

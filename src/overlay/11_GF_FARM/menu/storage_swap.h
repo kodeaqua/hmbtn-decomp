@@ -9,6 +9,9 @@
 #include <libgs.h>
 
 void storage_swap_begin(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void storage_swap_set_bin(s32 bin);
+#endif
 void storage_swap_tick(void);
 
 

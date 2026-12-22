@@ -3243,6 +3243,9 @@ static s32 player_start_request(FarmPlayer *player, u16 flags)
     if (flags & PAD_TRIANGLE)
     {
         storage_swap_begin();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        storage_swap_set_bin((player_status_word & 0x80) != 0);
+#endif
         game_state.globalFlags |= GLOBAL_FLAG_MENU_OPEN;
         game_state.globalFlags |= GLOBAL_FLAG_PAUSED;
         return 1;
