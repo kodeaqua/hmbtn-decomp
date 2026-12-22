@@ -1034,8 +1034,15 @@ void field_draw_grid(void) {
                            &attr, &sprite, &lift) == 0) {
                 continue;
             }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            extern const void *vbtn_cell_owner;
+            vbtn_cell_owner = &game_state.fieldTiles[row].rows[col];
+#endif
             anim_draw_sprt_cursor(&current_frame->ot[result.depth >> 2],
                           &game_state.work.sprites[sprite], attr, 0, result.x, result.y + lift);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            vbtn_cell_owner = 0;
+#endif
         }
     }
 }
@@ -1467,8 +1474,15 @@ void greenhouse_draw(void) {
             default:
                 continue;
             }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            extern const void *vbtn_cell_owner;
+            vbtn_cell_owner = &game_state.slots7x7[row].rows[col];
+#endif
             anim_draw_sprt_cursor(&current_frame->ot[result.depth >> 2],
                           &game_state.work.sprites[sprite], attr, 0, result.x, result.y);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            vbtn_cell_owner = 0;
+#endif
         }
     }
 }

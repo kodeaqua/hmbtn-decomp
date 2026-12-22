@@ -14,6 +14,10 @@
 #include "prim.h"
 #include "system.h"
 #include "texture_pack.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void vbtn_motion_tag(const void *prim, const void *owner, const void *part);
+const void *vbtn_cell_owner;
+#endif
 
 /* Stop here for good: print the error and keep the frame loop running. */
 #define ANI_FAIL()                                   \
@@ -438,6 +442,11 @@ void anim_draw_sprt_parts(u_long *ot, SPRT **sprites, DR_MODE **modes, AnimState
             clut.pos.x = (palette->x + state->clutOffX) >> 4;
             (*sprites)->clut = clut.id;
         }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (vbtn_cell_owner) {
+            vbtn_motion_tag(*sprites, vbtn_cell_owner, part);
+        }
+#endif
         addPrim(ot, *sprites);
         (*sprites)++;
 
@@ -623,6 +632,11 @@ POLY_FT4 *sprite_draw_frame(u_long *ot, POLY_FT4 *prim, AnimState *sprite, u8 an
                 prim->y3 = y1;
             }
         }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (current_frame && (u32)ot - (u32)current_frame->ot < FRAME_OT_DEPTH * sizeof(u_long)) {
+            vbtn_motion_tag(prim, sprite, part);
+        }
+#endif
         if (flags & ANIM_DRAW_CURSOR) {
             LINK_PRIM(ot, prim, POLY_FT4);
             current_frame->primCursor.ft4++;

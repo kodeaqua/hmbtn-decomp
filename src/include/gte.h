@@ -5,9 +5,15 @@
 
 #include <inline_c.h>
 
+#ifdef VBTN_NATIVE
+void vbtn_gte_command(unsigned int word);
+#define SDK_GTE_COMMAND(word) vbtn_gte_command(word)
+#define SDK_GTE_COMMAND_B(word) vbtn_gte_command(word)
+#else
 #define SDK_GTE_COMMAND(word) __asm__ volatile("nop;" "nop;" ".word " #word)
 /* The `_b` forms: the same command without the two leading nops. */
 #define SDK_GTE_COMMAND_B(word) __asm__ volatile(".word " #word)
+#endif
 
 #undef gte_rtps
 #define gte_rtps()  SDK_GTE_COMMAND(0x4A180001)
