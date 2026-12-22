@@ -16,6 +16,9 @@
 #include "model.h"
 #include "prim.h"
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void vbtn_motion_tag(const void *prim, const void *owner, const void *part);
+#endif
 static void camera_build_view(void);
 static s32 model_point_in_frustum(SVECTOR *pos);
 static void model_draw_tmd_object(TmdObject *table, TmdObject *object);
@@ -470,6 +473,9 @@ loopF3:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_F3);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
     }
     goto loopF3;
@@ -519,6 +525,9 @@ loopG3:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_G3);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
     }
     goto loopG3;
@@ -568,6 +577,9 @@ loopFT3:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_FT3);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
         prim += 0x20;
     }
@@ -620,6 +632,9 @@ loopGT3:
         PRIM_CODE(out) = 0x34 | ((header >> 24) & 2);
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_GT3);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
         prim += 0x28;
     }
@@ -676,6 +691,9 @@ loopF4:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_F4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
     }
     goto loopF4;
@@ -734,6 +752,9 @@ loopG4:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_G4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
     }
     goto loopG4;
@@ -792,6 +813,9 @@ loopFT4:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_FT4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
         prim += 0x28;
     }
@@ -854,6 +878,9 @@ loopGT4:
         }
         slot = &ot[depth / 4];
         LINK_PRIM(slot, out, POLY_GT4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_tag(out, object, source);
+#endif
         drawn_parts++;
         prim += 0x34;
     }

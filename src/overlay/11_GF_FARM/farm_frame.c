@@ -139,6 +139,12 @@ void farm_run_frame_subsystems(void)
         scene_spin_entries();
         scroll_camera_draw();
         SCRATCHPAD_STACK_ENTER();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        extern void vbtn_motion_farm_player(int x, int y, int z, int facing, int animation);
+        vbtn_motion_farm_player(game_state.player.position.vx, game_state.player.position.vy,
+                               game_state.player.position.vz, game_state.player.facing38,
+                               game_state.player.secondSprite.animation);
+#endif
         player_draw(&game_state.player.position, 1);
         thrown_items_update();
         scene_daily_announce();

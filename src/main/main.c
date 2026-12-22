@@ -76,6 +76,10 @@ s32 vsync_after_draw;
 s32 main_previous_scene;
 s32 prim_copy_pending;
 s32 main_scene;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void vbtn_motion_begin(int scene);
+void vbtn_motion_capture(int on);
+#endif
 /* The main loop runs while this is 1; main_request_scene clears it to end the loop. */
 s32 main_loop_running;
 s32 frame_index;
@@ -433,6 +437,9 @@ s32 main_put_env_enabled;
  * main_put_env_enabled is 0, only the active table is drawn. */
 static void main_draw_ots(void) {
     if (main_put_env_enabled == 1) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        vbtn_motion_capture(1);
+#endif
         PutDispEnv(&current_frame->dispEnv);
         PutDrawEnv(&current_frame->drawEnv);
     } else {
@@ -453,6 +460,9 @@ static void main_draw_ots(void) {
         DrawOTag(current_frame->otTags[0] + current_frame->otTagCounts[0] - 1);
     }
     DrawOTag(active_ot + 1);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    vbtn_motion_capture(0);
+#endif
 }
 
 /* Does nothing: the scene argument is ignored. */
@@ -563,6 +573,9 @@ s32 main_get_region_base(void) {
 static void main_frame_begin(void) {
     s32 ot_base;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    vbtn_motion_begin(main_scene);
+#endif
     GsSetWorkBase(current_frame->workBase);
     ot_base = ((frame_index * 3) << 12) + REGION_FRAME_OT_BASE;
     frame_ot_base = region_base + ot_base;
