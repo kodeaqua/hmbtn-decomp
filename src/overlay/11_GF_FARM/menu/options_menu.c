@@ -506,7 +506,7 @@ static void vbtn_farm_settings_draw(void)
         {"Mute"},
         {"Smoothing", "Renderer"}
     };
-    static const int rows[] = {4, 3, 3, 1, 2};
+    static const int rows[] = {4, 3, VBTN_FIXED_DISPLAY ? 1 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 2};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
     static const int settings[][4] = {
         {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 3}
@@ -515,7 +515,8 @@ static void vbtn_farm_settings_draw(void)
     int esc = escape_pressed;
     escape_pressed = 0;
     int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
-    int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][row];
+    int first = VBTN_FIXED_DISPLAY && page == VANILLA_DISPLAY ? 2 : 0;
+    int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][first + row];
     int confirm = pressed & PAD_CROSS;
     if (page >= VANILLA_TITLE) {
         if (dialog_ready && !dialog_closing) {
@@ -603,12 +604,13 @@ static void vbtn_farm_settings_draw(void)
         window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
     }
     const char *title = titles[page - 1];
+    first = VBTN_FIXED_DISPLAY && page == VANILLA_DISPLAY ? 2 : 0;
     vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
                     160 - (s16)strlen(title) * 4, pause ? 63 : 35);
     for (int i = 0; i < count; ++i) {
         s16 y = top + 17 * i;
-        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[page - 1][i], left, y);
-        int setting = settings[page - 1][i];
+        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[page - 1][first + i], left, y);
+        int setting = settings[page - 1][first + i];
         if (setting >= 0)
             vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
     }
@@ -625,10 +627,12 @@ static void vbtn_farm_settings_draw(void)
         vbtn_text_label(help, "Back", 187, 166);
         return;
     }
-    vbtn_text_label(help, "D", 43, 168);
+    if (!VBTN_FIXED_DISPLAY)
+        vbtn_text_label(help, "D", 43, 168);
     text_draw_plain(help, cross, 43, 180);
     text_draw_plain(help, circle, 43, 192);
-    vbtn_text_label(help, "Button: Move Cursor", 56, 168);
+    vbtn_text_label(help, VBTN_FIXED_DISPLAY ? "Stick: Move Cursor" : "Button: Move Cursor",
+                    VBTN_FIXED_DISPLAY ? 43 : 56, 168);
     vbtn_text_label(help, "Button: Select Item", 56, 180);
     vbtn_text_label(help, "Button: Go Back", 56, 192);
     if (page == VANILLA_GRAPHICS && row == 1)
