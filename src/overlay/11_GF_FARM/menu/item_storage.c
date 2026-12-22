@@ -4,6 +4,9 @@
 #include <sys/types.h>
 #include <libgte.h>
 #include <libgpu.h>
+#ifdef VBTN_NATIVE
+#include "prim.h"
+#endif
 #include <memory.h>
 #include "types.h"
 #include "sound.h"

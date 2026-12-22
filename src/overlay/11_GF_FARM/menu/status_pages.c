@@ -357,7 +357,11 @@ named:
     if (game_state.family.wifeIndex >= 0) {
         bonus0 = game_state.villagers[game_state.family.wifeVillager].affection / STATUS_AFFECTION_BONUS_STEP;
         status_summary_entries[0].bonus = bonus0;
+#ifdef VBTN_NATIVE
+        status_summary_entries[0].name = (u16 *)(uintptr_t)(u32)family_table_lookup();
+#else
         status_summary_entries[0].name = (u16 *)family_table_lookup();
+#endif
         status_summary_entries[0].animation = game_state.family.wifeIndex + 1;
     } else {
         bonus0 = 0;

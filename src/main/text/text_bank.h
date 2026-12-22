@@ -8,7 +8,11 @@
 #include "types.h"
 
 /* The PsyQ stddef.h has no offsetof. */
+#ifdef VBTN_NATIVE
+#include <stddef.h>
+#else
 #define offsetof(type, member) ((u32) & ((type *)0)->member)
+#endif
 
 typedef struct TextMessages {
     u16 prompt_yes_no[9];
@@ -395,10 +399,18 @@ typedef struct TextBankStarts {
 extern TextBankStarts text_bank_starts;
 
 /* A message, at its offset from the start of the messages. */
+#ifdef VBTN_NATIVE
+#define LOCALIZED(message) ((u16 *)((u8 *)(message) + text_bank_starts.messages))
+#else
 #define LOCALIZED(message) ((u16 *)(text_bank_starts.messages + (u32)(message)))
+#endif
 
 /* A name's offset within the names. */
+#ifdef VBTN_NATIVE
+#define NAME_OFFSET(name) ((uintptr_t)(name) - offsetof(TextBank, names))
+#else
 #define NAME_OFFSET(name) ((s32)(name) - (s32)offsetof(TextBank, names))
+#endif
 
 #define LOCALIZED_NAME(name) ((u16 *)(text_bank_starts.names + NAME_OFFSET(name)))
 

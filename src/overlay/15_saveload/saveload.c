@@ -267,7 +267,11 @@ typedef struct
 
 typedef struct
 {
+#ifdef VBTN_NATIVE
+    Block1F34 slots;
+#else
     FarmAnimals slots;
+#endif
     SaveRecord records[37];
     u8 pad213A[0x213C - 0x213A];
     BlockF0 run16;
@@ -335,8 +339,13 @@ typedef struct SaveImage
     Block30 run18;
     s32 flagWords[6];
     u8 pad2274[0x2284 - 0x2274];
+#ifdef VBTN_NATIVE
+    u32 request;
+    u32 pictureCodes;
+#else
     FarmRequestSlot *request;
     u32 (*pictureCodes)[4];
+#endif
     Block94 eventFlags;
     SavedProgress progress;
     Block3FC player;
@@ -352,6 +361,10 @@ typedef struct SaveImage
     Block34 family;
     State8007AFD8 ending;
 } SaveImage;
+#ifdef VBTN_NATIVE
+_Static_assert(sizeof(SaveImage) == 0x6378, "save image uses PS1 field widths");
+_Static_assert(__builtin_offsetof(SaveImage, eventFlags) == 0x228C, "save flags offset");
+#endif
 
 /* The loaded file image, copied whole into the working buffer. */
 typedef struct
@@ -3625,6 +3638,145 @@ static void save_slot_record_fill(s16 slot)
 #define PACK_8007AE78 (*(Pack8007AE78 *)game_state.days.count0)
 #define PACK_8007AFA4 (*(Pack8007AFA4 *)&game_state.family.addressMode)
 #define PACK_8007AFD8 (*(Pack8007AFD8 *)&game_state.ending.route)
+#ifdef VBTN_NATIVE
+/* These spans copy gameplay fields. Any pointer slots in the original image stay zero.
+ * The live animation bindings and table addresses belong to the current process. */
+typedef struct {
+    u16 image, state, bytes;
+} SaveSpan;
+
+#define SAVE_FIELD(type, field, at) \
+    {at, __builtin_offsetof(type, field), sizeof(((type *)0)->field)}
+#define SAVE_RANGE(type, first, end, at) \
+    {at, __builtin_offsetof(type, first), \
+     __builtin_offsetof(type, end) - __builtin_offsetof(type, first)}
+
+static void save_spans(u8 *image, void *state, const SaveSpan *spans, size_t count, int pack)
+{
+    u8 *live = state;
+    for (size_t i = 0; i < count; ++i) {
+        const SaveSpan *span = &spans[i];
+        if (pack)
+            memcpy(image + span->image, live + span->state, span->bytes);
+        else
+            memcpy(live + span->state, image + span->image, span->bytes);
+    }
+}
+
+#define SAVE_SPANS(image, state, spans, pack) \
+    save_spans(image, state, spans, sizeof(spans) / sizeof((spans)[0]), pack)
+
+static void save_anim(u8 *image, AnimState *state, int pack)
+{
+    static const SaveSpan spans[] = { {0, 0, 20} };
+    SAVE_SPANS(image, state, spans, pack);
+}
+
+static void save_actor(u8 *image, FarmActor *state, int pack)
+{
+    static const SaveSpan spans[] = {
+        SAVE_RANGE(FarmActor, kind, sprite, 0),
+        SAVE_FIELD(FarmActor, cue, 168),
+    };
+    SAVE_SPANS(image, state, spans, pack);
+    save_anim(image + 120, &state->sprite, pack);
+    if (!pack)
+        state->sprite.source = 0;
+}
+
+static void save_animals(u8 *image, FarmAnimals *animals, int pack)
+{
+    static const SaveSpan common[] = {
+        SAVE_FIELD(FarmAnimals, pond, 5480),
+        SAVE_FIELD(FarmAnimals, slots, 7956),
+        SAVE_FIELD(FarmAnimals, spawnGate, 7972),
+        SAVE_FIELD(FarmAnimals, moveSpeeds, 7974),
+        SAVE_FIELD(FarmAnimals, fishCount, 7984),
+        SAVE_FIELD(FarmAnimals, pendingTrack, 7986),
+    };
+    static const SaveSpan chicken[] = {
+        SAVE_FIELD(FarmChicken, grazingTime, 172),
+        SAVE_FIELD(FarmChicken, daysSick, 174),
+        SAVE_FIELD(FarmChicken, pregnancy, 176),
+        SAVE_FIELD(FarmChicken, unusedValue, 178),
+    };
+    static const SaveSpan livestock[] = {
+        SAVE_FIELD(FarmLivestock, grazeCount, 172),
+        SAVE_FIELD(FarmLivestock, daysSick, 174),
+        SAVE_FIELD(FarmLivestock, growthDays, 176),
+        SAVE_FIELD(FarmLivestock, pregnancy, 178),
+        SAVE_FIELD(FarmLivestock, daysSinceShearing, 180),
+        SAVE_FIELD(FarmLivestock, helperNumber, 182),
+    };
+    static const SaveSpan pet[] = {
+        SAVE_FIELD(FarmPet, training, 172),
+        SAVE_FIELD(FarmPet, projectCoords, 224),
+    };
+    static const SaveSpan action[] = { SAVE_FIELD(FarmAction, countdown, 172) };
+    if (pack)
+        memset(image, 0, sizeof(Block1F34));
+    SAVE_SPANS(image, animals, common, pack);
+    for (s32 i = 0; i < MAX_CHICKENS; ++i) {
+        u8 *slot = image + 180 * i;
+        save_actor(slot, &animals->chickens[i].actor, pack);
+        SAVE_SPANS(slot, &animals->chickens[i], chicken, pack);
+    }
+    for (s32 i = 0; i < MAX_LIVESTOCK; ++i) {
+        u8 *slot = image + 1800 + 184 * i;
+        save_actor(slot, &animals->livestock[i].actor, pack);
+        SAVE_SPANS(slot, &animals->livestock[i], livestock, pack);
+    }
+    save_actor(image + 5880, &animals->dog.actor, pack);
+    SAVE_SPANS(image + 5880, &animals->dog, pet, pack);
+    save_actor(image + 6120, &animals->horse.actor, pack);
+    SAVE_SPANS(image + 6120, &animals->horse, pet, pack);
+    for (s32 i = 0; i < FARM_ACTIONS; ++i) {
+        u8 *slot = image + 6360 + 176 * i;
+        save_actor(slot, &animals->actions[i].actor, pack);
+        SAVE_SPANS(slot, &animals->actions[i], action, pack);
+    }
+    if (!pack)
+        memset(animals->extraChickens, 0, sizeof(animals->extraChickens));
+}
+
+static void save_player(u8 *image, FarmPlayer *player, int pack)
+{
+    static const SaveSpan spans[] = {
+        {0, 0, 76},
+        SAVE_RANGE(FarmPlayer, targetFlags, secondSprite, 84),
+        SAVE_FIELD(FarmPlayer, wedding, 704),
+        SAVE_FIELD(FarmPlayer, cue, 716),
+        SAVE_FIELD(FarmPlayer, poses, 980),
+    };
+    if (pack)
+        memset(image, 0, sizeof(Block3FC));
+    SAVE_SPANS(image, player, spans, pack);
+    save_anim(image + 608, &player->secondSprite, pack);
+    save_anim(image + 656, &player->sprite, pack);
+    for (s32 i = 0; i < PLAYER_TOYS; ++i) {
+        u8 *slot = image + 720 + 52 * i;
+        static const SaveSpan toy[] = {{0, 0, 4}};
+        SAVE_SPANS(slot, &player->toys[i], toy, pack);
+        save_anim(slot + 4, &player->toys[i].sprite, pack);
+    }
+}
+
+static void save_helpers(u8 *image, FarmHelper *helpers, int pack)
+{
+    static const SaveSpan spans[] = { {172, __builtin_offsetof(FarmHelper, number), 28} };
+    if (pack)
+        memset(image, 0, sizeof(Block6C8));
+    for (s32 i = 0; i < HELPER_COUNT; ++i) {
+        u8 *slot = image + 248 * i;
+        save_actor(slot, &helpers[i].actor, pack);
+        SAVE_SPANS(slot, &helpers[i], spans, pack);
+        save_anim(slot + 200, &helpers[i].itemSprite, pack);
+    }
+}
+
+_Static_assert(sizeof(SaveFile) == sizeof(SaveImage), "save read and write image sizes");
+_Static_assert(__builtin_offsetof(SaveFile, eventFlags) == 0x228C, "save write flags offset");
+#endif
 /* Pack the farm state (game_state and the regions after it) into the save-file
  * image at save_image_data. */
 static void save_pack_farm_state(void)
@@ -3632,6 +3784,36 @@ static void save_pack_farm_state(void)
     s32 i;
 
     save_image = save_image_data;
+#ifdef VBTN_NATIVE
+    save_animals((u8 *)&SAVE_FILE->slots, &game_state.animals, 1);
+    memcpy(&SAVE_FILE->flagWords, &game_state, sizeof SAVE_FILE->flagWords);
+    SAVE_FILE->itemInfo = (u32)(uintptr_t)game_state.itemInfo;
+    SAVE_FILE->pictureGrids = (u32)(uintptr_t)game_state.pictureGrids;
+    SAVE_FILE->tileRules = (u32)(uintptr_t)game_state.tileRules;
+    SAVE_FILE->cropTable = (u32)(uintptr_t)game_state.cropTable;
+    SAVE_FILE->request = (u32)(uintptr_t)game_state.request;
+    SAVE_FILE->pictureCodes = (u32)(uintptr_t)game_state.pictureCodes;
+    memcpy(&SAVE_FILE->eventFlags, game_state.eventFlags, sizeof SAVE_FILE->eventFlags);
+    _Static_assert(sizeof(FarmProgress) == sizeof(SavedProgress), "save progress layout");
+    memcpy(&SAVE_FILE->entryStep, &game_state.progress, sizeof game_state.progress);
+    save_player((u8 *)&SAVE_FILE->player, &game_state.player, 1);
+    SAVE_FILE->fieldTiles = PACK_80071DFC.fieldTiles;
+    SAVE_FILE->slots7x7 = PACK_80074124.slots7x7;
+    SAVE_FILE->requests = PACK_800742AC.requests;
+    for (s32 run = 0; run < 19; ++run)
+        SAVE_FILE->runs.words[run] = (u32)(uintptr_t)game_state.runs.records[run];
+    memcpy(SAVE_FILE->runs.words + 19, (const u8 *)&game_state.runs + sizeof game_state.runs.records,
+           sizeof SAVE_FILE->runs - sizeof(u32) * 19);
+    save_helpers((u8 *)&SAVE_FILE->helpers, game_state.helpers, 1);
+    SAVE_FILE->weatherPair = PACK_8007AD00.weatherPair;
+    SAVE_FILE->options = *(BlockC *)PACK_8007AD00.options;
+    SAVE_FILE->rivalWeddings = PACK_8007AD00.rivalWeddings;
+    SAVE_FILE->days = PACK_8007AE78.days;
+    SAVE_FILE->drift = PACK_8007AF80.drift;
+    SAVE_FILE->family = PACK_8007AFA4.family;
+    SAVE_FILE->endingHead = PACK_8007AFD8.endingHead;
+    SAVE_FILE->endingTracks = *(BlockC *)PACK_8007AFD8.endingTracks;
+#else
     SAVE_FILE->slots = PACK_800742EC.slots;
     SAVE_FILE->flagWords = PACK_8006C838.flagWords;
     SAVE_FILE->itemInfo = PACK_8006C838.itemInfo;
@@ -3665,6 +3847,7 @@ static void save_pack_farm_state(void)
     SAVE_FILE->family = PACK_8007AFA4.family;
     SAVE_FILE->endingHead = PACK_8007AFD8.endingHead;
     SAVE_FILE->endingTracks = *(BlockC *)PACK_8007AFD8.endingTracks;
+#endif
     for (i = 0; i < CHARACTER_COUNT; i++)
     {
         SAVE_FILE->records[i].birthday = game_state.villagers[i].birthday;
@@ -3674,6 +3857,10 @@ static void save_pack_farm_state(void)
         SAVE_FILE->records[i].placeFlags = game_state.villagers[i].placeFlags;
         SAVE_FILE->records[i].step = game_state.villagers[i].step;
     }
+#ifdef VBTN_NATIVE
+    memcpy(&SAVE_FILE->run16, game_state.runs.records[16], sizeof SAVE_FILE->run16);
+    memcpy(&SAVE_FILE->run18, game_state.runs.records[18], sizeof SAVE_FILE->run18);
+#else
     SAVE_FILE->run16 = *PACK_8006C838.run16;
     SAVE_FILE->run18 = *PACK_8006C838.run18;
     for (i = 0; i < 10; i++)
@@ -3685,6 +3872,7 @@ static void save_pack_farm_state(void)
         SAVE_FILE->slots.livestock[i].actor.sprite.source = 0;
     }
     memset(SAVE_FILE->slots.extraChickens, 0, sizeof(SAVE_FILE->slots.extraChickens));
+#endif
 }
 #undef SAVE_FILE
 #undef PACK_800742EC
@@ -3721,15 +3909,25 @@ static void save_unpack_farm_state(void)
         game_state.villagers[i].placeFlags = SAVE_IMAGE->records[i].placeFlags;
         game_state.villagers[i].step = SAVE_IMAGE->records[i].step;
     }
+#ifdef VBTN_NATIVE
+    save_animals((u8 *)&SAVE_IMAGE->animals, &game_state.animals, 0);
+#else
     *(Block1F34 *)game_state.animals.chickens = SAVE_IMAGE->animals;
+#endif
     game_state.unk00 = SAVE_IMAGE->flagWords[0];
     game_state.unk04 = SAVE_IMAGE->flagWords[1];
     game_state.frameCount = SAVE_IMAGE->flagWords[2];
     game_state.globalFlags = SAVE_IMAGE->flagWords[3];
     game_state.debugFlags = SAVE_IMAGE->flagWords[4];
     game_state.lastCaller = SAVE_IMAGE->flagWords[5];
+#ifdef VBTN_NATIVE
+    // The saved pointers refer to the original process. Restore the live request and keep the
+    // picture table registered by farm_tables_register.
+    game_state.request = SAVE_IMAGE->request ? &game_state.requests.items[0] : 0;
+#else
     game_state.request = SAVE_IMAGE->request;
     game_state.pictureCodes = SAVE_IMAGE->pictureCodes;
+#endif
     *(Block94 *)game_state.eventFlags = SAVE_IMAGE->eventFlags;
     SAVED_PROGRESS.entryStep = SAVE_IMAGE->progress.entryStep;
     SAVED_PROGRESS.entrySubStep = SAVE_IMAGE->progress.entrySubStep;
@@ -3741,11 +3939,19 @@ static void save_unpack_farm_state(void)
     SAVED_PROGRESS.clock[3] = SAVE_IMAGE->progress.clock[3];
     SAVED_PROGRESS.clock[4] = SAVE_IMAGE->progress.clock[4];
     *(BlockCFC *)&SAVED_PROGRESS.estate = SAVE_IMAGE->progress.estate;
+#ifdef VBTN_NATIVE
+    save_player((u8 *)&SAVE_IMAGE->player, &game_state.player, 0);
+#else
     *(Block3FC *)&game_state.player = SAVE_IMAGE->player;
+#endif
     *(Block2328 *)game_state.fieldTiles = SAVE_IMAGE->fieldTiles;
     *(Block188 *)game_state.slots7x7 = SAVE_IMAGE->slots7x7;
     *(Block40 *)&game_state.requests.state = SAVE_IMAGE->requests;
+#ifdef VBTN_NATIVE
+    save_helpers((u8 *)&SAVE_IMAGE->helpers, game_state.helpers, 0);
+#else
     *(Block6C8 *)game_state.helpers = SAVE_IMAGE->helpers;
+#endif
     *(s32 *)&game_state.world.weather = SAVE_IMAGE->world.weatherPair;
     *(BlockC *)&game_state.world.options = SAVE_IMAGE->world.options;
     *(Block3C *)game_state.world.rivalWeddings = SAVE_IMAGE->world.rivalWeddings;

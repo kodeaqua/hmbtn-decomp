@@ -27,5 +27,9 @@ void farm_state_init(void) {
     }
     farm_area.loadWindow = overlay_region_table[OVERLAY_LOW] + rounded;
     farm_area.sectionBuffer = farm_area.loadWindow + FARM_IMAGE_SIZE;
+#ifdef VBTN_NATIVE
+    game_state.demo = (InputDemo *)(region_base - sizeof(InputDemo));
+#else
     game_state.demo = (InputDemo *)(main_get_region_base() - sizeof(InputDemo));
+#endif
 }

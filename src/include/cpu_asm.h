@@ -16,7 +16,8 @@
 /* Native calls keep the host stack. The game uses the return address as a caller tag. */
 #define SCRATCHPAD_STACK_ENTER() ((void)0)
 #define SCRATCHPAD_STACK_LEAVE() ((void)0)
-#define SAVE_RETURN_ADDRESS(where) (*(where) = (int)__builtin_return_address(0))
+#include <stdint.h>
+#define SAVE_RETURN_ADDRESS(where) (*(where) = (uint32_t)(uintptr_t)__builtin_return_address(0))
 void vbtn_debugger_poll(void);
 #define pollhost() vbtn_debugger_poll()
 #else

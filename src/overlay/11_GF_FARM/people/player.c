@@ -2423,7 +2423,11 @@ static s32 player_try_carry_throw(FarmPlayer *player, s32 request)
 
 static s32 player_try_nearby_action(FarmPlayer *player)
 {
+#ifdef VBTN_NATIVE
+    FarmNearbyAction *p = (FarmNearbyAction *)(uintptr_t)(u32)player_start_nearby_actions(player);
+#else
     FarmNearbyAction *p = (FarmNearbyAction *)player_start_nearby_actions(player);
+#endif
     if (p == 0)
         return 0;
     return (p->value ^ 2) != 0;
@@ -6316,7 +6320,11 @@ s32 player_init_toys(FarmPlayer *player)
     file_offset = ANIM_PACK_START(entry, 0);
     do
     {
+#ifdef VBTN_NATIVE
+        anim_bind_file(&player->toys[i].sprite, (AnimFile *)(file_base + file_offset));
+#else
         anim_bind_file(&player->toys[i].sprite, (void *)(file_offset + (s32)file_base));
+#endif
         i++;
     } while (i < PLAYER_TOYS);
 

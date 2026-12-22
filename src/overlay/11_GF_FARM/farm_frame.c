@@ -144,10 +144,12 @@ void farm_run_frame_subsystems(void)
         scroll_camera_draw();
         SCRATCHPAD_STACK_ENTER();
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        extern void vbtn_motion_farm_player(int x, int y, int z, int facing, int animation,
+        extern void vbtn_motion_farm_player(int x, int y, int z, int facing, u32 pose,
                                             int screen_x, int screen_y);
         extern void vbtn_motion_player_sprites(const void *sprite, const void *body);
         const FarmPlayer *player = &game_state.player;
+        u32 pose = (u32)player->sprite.animation << 24 | (u32)player->sprite.frame << 16 |
+                   (u32)player->secondSprite.animation << 8 | player->secondSprite.frame;
         const VECTOR *position = &player->position;
         SVECTOR anchor = {position->vx + 150, position->vy - 100, position->vz - 150, 0};
         FarmScreenXY screen;
@@ -157,13 +159,13 @@ void farm_run_frame_subsystems(void)
             gte_project_vertex(&screen, &anchor) != 0)
         {
             vbtn_motion_farm_player(position->vx, position->vy, position->vz, player->facing38,
-                                    player->secondSprite.animation, screen.x, screen.y);
+                                    pose, screen.x, screen.y);
             vbtn_motion_player_sprites(&player->sprite, &player->secondSprite);
         }
         else
         {
             vbtn_motion_farm_player(position->vx, position->vy, position->vz, player->facing38,
-                                    player->secondSprite.animation, 32767, 32767);
+                                    pose, 32767, 32767);
         }
 #endif
         player_draw(&game_state.player.position, 1);

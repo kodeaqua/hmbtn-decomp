@@ -27,7 +27,11 @@ void *ot_insert_prim(s32 index, s32 advance) {
     entry = &state->ot[index];
     current = state->primCursor.tag;
     *current = (*current & OT_TAG_MASK) | (*entry & OT_ADDRESS_MASK);
+#ifdef VBTN_NATIVE
+    *entry = (uintptr_t)current & OT_ADDRESS_MASK;
+#else
     *entry = (u_long)current & OT_ADDRESS_MASK;
+#endif
     state->primCursor.bytes += advance;
     return current;
 }

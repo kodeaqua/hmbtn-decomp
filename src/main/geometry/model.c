@@ -18,6 +18,7 @@
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 void vbtn_motion_tag(const void *prim, const void *owner, const void *part);
+extern s32 vbtn_wide_px;
 #endif
 static void camera_build_view(void);
 static s32 model_point_in_frustum(SVECTOR *pos);
@@ -132,9 +133,12 @@ static void camera_build_view(void) {
     VECTOR forward;
     VECTOR side;
     MATRIX roll;
+#ifdef VBTN_NATIVE
+#else
     s32 i;
     long *forward_words;
     long *side_words;
+#endif
 
     if (model_camera.lockedView == 0) {
         v.vx = model_camera.targetX - model_camera.eyeX;
@@ -150,12 +154,21 @@ static void camera_build_view(void) {
             v.vz = -view_matrix.m[2][0];
         }
         VectorNormalS(&v, (SVECTOR *)view_matrix.m[0]);
+#ifdef VBTN_NATIVE
+        forward.vx = view_matrix.m[2][0];
+        forward.vy = view_matrix.m[2][1];
+        forward.vz = view_matrix.m[2][2];
+        side.vx = view_matrix.m[0][0];
+        side.vy = view_matrix.m[0][1];
+        side.vz = view_matrix.m[0][2];
+#else
         forward_words = &forward.vx;
         side_words = &side.vx;
         for (i = 0; i < 3; i++) {
             forward_words[i] = view_matrix.m[2][i];
             side_words[i] = view_matrix.m[0][i];
         }
+#endif
         gte_OuterProduct12(&forward, &side, &v);
         VectorNormalS(&v, (SVECTOR *)view_matrix.m[1]);
         if (model_camera.roll != 0) {
@@ -384,14 +397,23 @@ static s32 model_point_in_frustum(SVECTOR *pos) {
     dot = plane->x * n->vx;
     dot += plane->y * n->vy;
     dot += plane->z * n->vz;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* A part can still have visible polygons when its center leaves a wide edge. */
+    if (dot < 0 && vbtn_wide_px == 0) {
+#else
     if (dot < 0) {
+#endif
         return 0;
     }
     plane++;
     dot = plane->x * n->vx;
     dot += plane->y * n->vy;
     dot += plane->z * n->vz;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (dot < 0 && vbtn_wide_px == 0) {
+#else
     if (dot < 0) {
+#endif
         return 0;
     }
     plane++;
@@ -891,11 +913,6 @@ done:
 
 /* The clip bands reach this far left of the screen: the tests add it to x. */
 #define CLIP_BAND_MARGIN 19
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-/* Widescreen (enhancement, set by the host): pixels of the picture shown left and right of the 320 wide
- * one, 0 when off. The host owns it; the drawing band and the view frustum grow by it. */
-extern s32 vbtn_wide_px;
-#endif
 
 /* Screen clip tests on the x of a packed XY word (its low halfword). The drawing band is
  * x in [-19, 320), the wide band [-19, 400). */

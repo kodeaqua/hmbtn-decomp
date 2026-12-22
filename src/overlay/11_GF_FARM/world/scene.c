@@ -561,7 +561,8 @@ extern s32 vbtn_wide_px;
 
 s32 vbtn_scene_model_visible(s32 x, s32 y)
 {
-    return (u32)(x - SCREEN_BOX_LEFT + vbtn_wide_px) < SCREEN_BOX_WIDTH + 2 * vbtn_wide_px &&
+    /* A wide object can overlap the side of the frame after its origin leaves it. */
+    return (vbtn_wide_px > 0 || (u32)(x - SCREEN_BOX_LEFT) < SCREEN_BOX_WIDTH) &&
            y >= SCREEN_BOX_TOP && y < SCREEN_BOX_BOTTOM;
 }
 #endif

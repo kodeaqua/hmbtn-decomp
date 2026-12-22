@@ -2,6 +2,9 @@
 #include <sys/types.h>
 #include <libgte.h>
 #include <libgpu.h>
+#ifdef VBTN_NATIVE
+#include "prim.h"
+#endif
 #include <libetc.h>
 #include "types.h"
 #include "main.h"

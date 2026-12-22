@@ -42,7 +42,11 @@ void anim_bind_file(AnimState *state, AnimFile *file) {
     u32 caller;
 
     SAVE_RETURN_ADDRESS(&caller);
+#ifdef VBTN_NATIVE
+    if ((uintptr_t)file & 3u) {
+#else
     if ((u32)file != ((u32)file >> 2) << 2) {
+#endif
         ANI_FAIL();
     }
     if (file->magic != ANI_MAGIC) {
@@ -634,7 +638,7 @@ POLY_FT4 *sprite_draw_frame(u_long *ot, POLY_FT4 *prim, AnimState *sprite, u8 an
             }
         }
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        if (current_frame && (u32)ot - (u32)current_frame->ot < FRAME_OT_DEPTH * sizeof(u_long)) {
+        if (current_frame && (uintptr_t)ot - (uintptr_t)current_frame->ot < FRAME_OT_DEPTH * sizeof(u_long)) {
             vbtn_motion_tag(prim, sprite, part);
             vbtn_motion_player_part(prim, sprite);
         }
