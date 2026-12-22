@@ -88,6 +88,14 @@ enum TextControlCode {
 };
 
 void text_reset(void);
+#ifdef VBTN_NATIVE
+#define TEXT_WRITABLE_SOURCES 11
+
+static inline unsigned int text_source_slot(unsigned int slot)
+{
+    return slot < TEXT_WRITABLE_SOURCES ? slot : TEXT_WRITABLE_SOURCES - 1;
+}
+#endif
 void text_set_source(s32 index, u16 *source);
 void text_set_spacing(s16 x, s16 y);
 void text_set_palette(u32 palette);

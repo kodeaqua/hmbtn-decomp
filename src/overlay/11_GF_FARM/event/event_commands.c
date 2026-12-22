@@ -268,7 +268,11 @@ static s16 scroll_lerp_y_to;
 
 static ScriptVar script_vars[SCRIPT_VAR_COUNT];
 /* Digits for text_format_number, ended by -1. */
+#ifdef VBTN_NATIVE
+static s16 number_digits[TEXT_WRITABLE_SOURCES][11];
+#else
 static s16 number_digits[11];
+#endif
 /* The current farm record: the player's own, none, or a villager id. */
 enum EventRecordId
 {
@@ -2030,8 +2034,13 @@ s32 event_cmd_result_select(s16 indirect, s16 text_slot, s32 number, s32 unused3
     {
         value = number;
     }
+#ifdef VBTN_NATIVE
+    entry = number_digits[text_source_slot((u16)text_slot)];
+    *text_format_number(value, (u16 *)entry, 10) = TEXT_END;
+#else
     *(s16 *)text_format_number(value, number_digits, 10) = -1;
     entry = number_digits;
+#endif
     count = 0;
     while (count < 11 && *entry == 0x0FFD)
     {
@@ -5631,6 +5640,10 @@ s32 event_items_take(s16 item, s16 where, s16 which, s32 count)
         switch (kind)
         {
         case EVENT_STORE_HELD:
+#ifdef VBTN_NATIVE
+            if ((u16)where >= sizeof(game_state.player.held) / sizeof(game_state.player.held[0]))
+                continue;
+#endif
             list = &game_state.player.held[where];
             n = 1;
             break;
@@ -5643,7 +5656,11 @@ s32 event_items_take(s16 item, s16 where, s16 which, s32 count)
             {
                 list = game_state.player.items;
             }
+#ifdef VBTN_NATIVE
+            n = 2 << player_bag_level(game_state.player.rucksackLevel);
+#else
             n = math_int_pow(2, game_state.player.rucksackLevel + 1);
+#endif
             break;
         case EVENT_STORE_BOXES:
             if (where == 0)
@@ -5929,11 +5946,26 @@ enum WeddingOfferState wedding_offer_state(s16 mode)
     return WEDDING_OFFER_YES;
 }
 
+#ifdef VBTN_NATIVE
+static s32 wedding_slot_valid(s16 slot)
+{
+    if (slot == WEDDING_SLOT_PLAYER)
+        return (u16)game_state.player.wedding.bride < CHARACTER_COUNT;
+    if ((u16)slot >= RIVAL_COUPLE_COUNT)
+        return 0;
+    const FarmWedding *record = &game_state.world.rivalWeddings[slot];
+    return (u16)record->groom < CHARACTER_COUNT && (u16)record->bride < CHARACTER_COUNT;
+}
+#endif
 /* Records that wedding `slot` (-1: the player's, to player.wedding.bride; else
  * rivalWeddings[slot]) took place today: stamps its record with the date, raises
  * its completion flags and, for a rival couple, gives both villagers the wedding role. */
 void wedding_hold(s16 slot)
 {
+#ifdef VBTN_NATIVE
+    if (!wedding_slot_valid(slot))
+        return;
+#endif
     s16 *date;
     FarmWedding *record;
     s32 flag;
@@ -6623,11 +6655,26 @@ static void animal_naming_begin(void)
     farm_mode_slot_respawn(0);
 }
 
+#ifdef VBTN_NATIVE
+static s32 animal_naming_slot_valid(s16 mode)
+{
+    if ((u16)mode >= 4)
+        return 0;
+    const FarmModeSlot *slot = &game_state.animals.slots[mode];
+    if (mode < 2)
+        return (u16)slot->value < MAX_LIVESTOCK && (u16)slot->animal < MAX_LIVESTOCK;
+    return (u16)slot->value < MAX_CHICKENS;
+}
+#endif
 /* Whether the animal in the slot for `mode` is ready to be named: a livestock
  * with a pending name (modes 0 and 1), or a chick (modes 2 and 3). Modes 1 and 3
  * also need their building. */
 static s32 animal_naming_slot_ready(s16 mode)
 {
+#ifdef VBTN_NATIVE
+    if (!animal_naming_slot_valid(mode))
+        return 0;
+#endif
     if ((mode == 1 && game_state.progress.estate.barnLevel == 0) ||
         (mode == 3 && game_state.progress.estate.coopLevel == 0))
     {
@@ -6660,7 +6707,11 @@ static s32 animal_naming_step(s16 mode)
     s32 loaded;
     s32 status;
 
+#ifdef VBTN_NATIVE
+    if (!animal_naming_slot_valid(mode))
+#else
     if (mode < 0)
+#endif
     {
         slot = &name_entry_buffer[0];
     }

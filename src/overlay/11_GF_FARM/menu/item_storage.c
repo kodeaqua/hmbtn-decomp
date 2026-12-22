@@ -668,9 +668,19 @@ static void item_result_draw(void) {
     list = &panel[23];
     item_status_draw(text, source, TEXT_AT_OFFSET(text_bank_starts.messages + first), TEXT_AT_OFFSET(text_bank_starts.messages + second));
     item_draw_status_numbers(source, ITEM_STORE_SLOTS);
+#ifdef VBTN_NATIVE
+    if ((u16)item_cursor_x >= sizeof(item_markers) / sizeof(item_markers[0]))
+        item_cursor_x = 0;
+    if ((u16)item_cursor_y >= ITEM_STORE_SLOTS / 8)
+        item_cursor_y = 0;
+#endif
     item_select_input();
     item_marker_draw(list, 0, header);
+#ifdef VBTN_NATIVE
+    item_marker_draw_range(list, 1, 2 << player_bag_level(game_state.player.rucksackLevel), entries);
+#else
     item_marker_draw_range(list, 1, math_int_pow(2, game_state.player.rucksackLevel + 1), entries);
+#endif
     item_cursor_move(ITEM_STORE_SLOTS);
     item_marker_draw_range(list, 9, 8, &rows[item_cursor_y * 8]);
     item_cursor_message(source, text, item_cursor_x, item_cursor_y);
@@ -965,17 +975,29 @@ static FarmStoredItem *item_row_at(s32 col, s32 row) {
     index = offset + col;
     if (item_result_state == ITEM_RESULT_LIST_TOOLBOX) {
         table = game_state.player.held;
+#ifdef VBTN_NATIVE
+        value = game_state.player.tools;
+#else
         value = &game_state.player.held[1 + col];
+#endif
     } else {
         table = &game_state.player.held[1];
+#ifdef VBTN_NATIVE
+        value = game_state.player.items;
+#else
         value = &game_state.player.held[9 + col];
+#endif
     }
     result = item_slot_category(col);
     switch (result) {
     case ITEM_SLOT_HELD:
         return table;
     case ITEM_SLOT_ROW:
+#ifdef VBTN_NATIVE
+        return &value[col - 1];
+#else
         return value;
+#endif
     default:
         break;
     }
@@ -1046,7 +1068,12 @@ static void item_cursor_move(s32 count) {
             }
             if (item_held_list == ITEM_NOT_HELD) {
                 /* The marker to the left or right of the cursor in the marker table. */
+#ifdef VBTN_NATIVE
+                s32 level = player_bag_level(game_state.player.rucksackLevel);
+                item_cursor_x = item_markers[item_cursor_x].next_cell[level + dir * 3];
+#else
                 item_cursor_x = item_markers[0].next_cell[game_state.player.rucksackLevel + dir * 3 + item_cursor_x * 16];
+#endif
                 sound_play(SOUND_MENU_CURSOR);
             }
         }

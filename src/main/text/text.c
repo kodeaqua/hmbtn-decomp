@@ -179,6 +179,14 @@ static u16 text_list_buffer[224];
 /* A text-insert halfword has TEXT_INSERT_FLAG set; its low 12 bits are the insert id. */
 #define TEXT_INSERT_FLAG 0x4000
 #define TEXT_INSERT_ID_MASK 0xFFF
+#ifdef VBTN_NATIVE
+static u16 *text_registered_source(u16 **table, u16 code)
+{
+    u16 slot = code & TEXT_INSERT_ID_MASK;
+    // The 12-bit code also names built-in inserts. An unavailable built-in has no table slot.
+    return slot < sizeof(text_sources) / sizeof(text_sources[0]) ? table[slot] : NULL;
+}
+#endif
 
 /* The glyphs of the marks and digits text_char_code and text_format_number write. Letters
  * are not listed: glyph n is letter 'A' + n. */
@@ -207,12 +215,16 @@ void text_reset(void)
 void text_set_source(int index, u16 *source)
 {
     unsigned int slot;
+#ifdef VBTN_NATIVE
+    slot = text_source_slot(index & 0xFFFF);
+#else
     slot = index & 0xFFFF;
     if (slot >= 11)
     {
         index = 10;
     }
     slot = index & 0xFFFF;
+#endif
     text_sources[slot] = source;
 }
 
@@ -1016,7 +1028,11 @@ static u8 *text_draw_string(u_long *ot, u8 *prim, u16 *text, s16 x, s16 y, s32 s
             child = text_insert_source(*text);
             if (child == 0)
             {
+#ifdef VBTN_NATIVE
+                child = text_registered_source(text_sources, *text);
+#else
                 child = text_sources[*text & TEXT_INSERT_ID_MASK];
+#endif
             }
             if (child != 0)
             {
@@ -1174,7 +1190,11 @@ static u16 text_count_matches(u16 *entries, u16 match, s16 limit, u16 *out_count
         {
             child = text_insert_source(*entries);
             if (child == 0)
+#ifdef VBTN_NATIVE
+                child = text_registered_source(table, *entries);
+#else
                 child = table[*entries & TEXT_INSERT_ID_MASK];
+#endif
             if (child != 0)
             {
                 if (limit != 0)
@@ -1240,7 +1260,11 @@ static u16 text_count_entries(u16 *entries, u16 stop, s16 limit)
             child = text_insert_source(*entries);
             if (child == 0)
             {
+#ifdef VBTN_NATIVE
+                listed = text_registered_source(table, *entries);
+#else
                 listed = table[*entries & TEXT_INSERT_ID_MASK];
+#endif
                 if (listed == 0)
                 {
                     continue;
@@ -1336,6 +1360,10 @@ static s32 text_measure(u16 *entries, s32 size, s16 spacing)
     s32 width;
     u16 *child;
     u16 entry;
+#ifdef VBTN_NATIVE
+    if (*entries == TEXT_LINE_BREAK || *entries == TEXT_END)
+        return 0;
+#endif
 
     width = 0;
     while (*entries != TEXT_LINE_BREAK && *entries != TEXT_END)
@@ -1343,7 +1371,11 @@ static s32 text_measure(u16 *entries, s32 size, s16 spacing)
         entry = *entries;
         if ((entry & 0xF000) == 0x4000)
         {
+#ifdef VBTN_NATIVE
+            child = text_registered_source(text_sources, entry);
+#else
             child = text_sources[entry & 0xFFF];
+#endif
             if (child != 0)
             {
                 width += text_measure(child, size, spacing);
@@ -1714,14 +1746,22 @@ static void *text_insert_source(u16 code)
         break;
     case TEXT_INSERT_SLOT0_LIVESTOCK:
         index = game_state.animals.slots[0].animal;
+#ifdef VBTN_NATIVE
+        if ((u16)index < MAX_LIVESTOCK)
+#else
         if (index != -1)
+#endif
         {
             result = game_state.animals.livestock[index].actor.name;
         }
         break;
     case TEXT_INSERT_SLOT1_LIVESTOCK:
         index = game_state.animals.slots[1].animal;
+#ifdef VBTN_NATIVE
+        if ((u16)index < MAX_LIVESTOCK)
+#else
         if (index != -1)
+#endif
         {
             result = game_state.animals.livestock[index].actor.name;
         }
@@ -2222,7 +2262,11 @@ static s32 text_find_staged_value(void)
             break;
         case TEXT_STAGED_TOOLS:
             table = game_state.player.tools;
+#ifdef VBTN_NATIVE
+            limit = 2 << player_bag_level(game_state.player.rucksackLevel);
+#else
             limit = math_int_pow(2, game_state.player.rucksackLevel + 1);
+#endif
             break;
         case TEXT_STAGED_STORE:
             table = game_state.progress.estate.toolboxItems;
