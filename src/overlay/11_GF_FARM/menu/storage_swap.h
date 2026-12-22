@@ -10,7 +10,6 @@
 
 void storage_swap_begin(void);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-void storage_swap_set_bin(s32 bin);
 void storage_swap_note_hand(s16 id);
 s16 storage_swap_hand_pref(void);
 s32 storage_swap_take_pulled(void);

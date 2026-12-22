@@ -20,6 +20,9 @@ void item_result_step(void);
 void item_result_begin_state6(void);
 void item_result_begin_state7(void);
 void item_result_begin_state4(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void item_result_begin_bin(void);
+#endif
 void item_picture_slots_clear(void);
 void item_picture_slots_unmark(void);
 void item_entry_refresh(u_long *object, u16 id, s16 x, s16 y);
