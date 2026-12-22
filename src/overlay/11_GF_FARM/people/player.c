@@ -478,6 +478,15 @@ void player_frame_update(void)
     {
         player_refresh_carry_state(player);
         player->stateFlags &= ~PLAYER_FLAG_REFRESH_HELD;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (storage_swap_take_pulled() && player->held[HELD_ITEM].id != 0)
+        {
+            player_anim_state_update(player, 0xA, player->facing38 + 0xB, -2);
+            stored_item_copy(&player->shown, &player->held[HELD_ITEM]);
+            player->stateFlags |= PLAYER_FLAG_SHOWING_ITEM;
+            sound_play(7);
+        }
+#endif
     }
     if (event_flag_get(EVENT_FLAG_MORNING_MESSAGE) == 1)
     {
@@ -764,6 +773,22 @@ static void player_build_result(FarmPlayer *player)
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* 1 when the tile ahead of the player, or the ground under them, is the shipping area. */
+static s32 player_near_shipping(FarmPlayer *player)
+{
+    VECTOR here;
+
+    player_build_result(player);
+    if (player_status_word & 0x80)
+    {
+        return 1;
+    }
+    here = player->position;
+    farm_settle_on_ground(&here, 0);
+    return farm_status_upper_bits() != 0;
+}
+#endif
 u16 player_anim_banks[28] = {
     424,
     424,
@@ -1642,6 +1667,17 @@ static s32 player_run_action(FarmPlayer *player)
         player_reset_pose();
         return 0;
     case PLAYER_MODE_STORE_ITEM:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (!item_is_print(player->held[HELD_ITEM].id) &&
+            stored_item_stack_slot(player->items, player->itemSlots, &player->held[HELD_ITEM]) >= 0)
+        {
+            stored_item_move_count(&player->held[HELD_ITEM],
+                                   &player->items[stored_item_stack_slot(player->items, player->itemSlots,
+                                                                         &player->held[HELD_ITEM])],
+                                   STORED_ITEM_STACK_MAX);
+        }
+        else
+#endif
         if (!item_is_print(player->held[HELD_ITEM].id))
         {
             stored_item_copy(&player->items[player->itemSlots - 1], &player->held[HELD_ITEM]);
@@ -3229,9 +3265,22 @@ static s32 player_start_request(FarmPlayer *player, u16 flags)
     {
         return 0;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if ((flags & PAD_CROSS) && player->held[HELD_ITEM].id == 0 && player_near_shipping(player))
+    {
+        storage_swap_begin();
+        storage_swap_set_bin(1);
+        game_state.globalFlags |= GLOBAL_FLAG_MENU_OPEN;
+        game_state.globalFlags |= GLOBAL_FLAG_PAUSED;
+        return 1;
+    }
+#endif
     if (flags & PAD_TRIANGLE)
     {
         storage_swap_begin();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        storage_swap_set_bin(player_near_shipping(player));
+#endif
         game_state.globalFlags |= GLOBAL_FLAG_MENU_OPEN;
         game_state.globalFlags |= GLOBAL_FLAG_PAUSED;
         return 1;
@@ -4530,6 +4579,39 @@ static s32 stored_item_table_exchange(FarmStoredItem *current, s32 count, FarmSt
     switch (mode)
     {
     case 0:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* The hand takes one unit: from the stack last used when there is one, else the first. */
+        if (current == game_state.player.items && other->id == 0)
+        {
+            FarmStoredItem *source = current;
+            s32 j;
+
+            for (j = 0; j < count && storage_swap_hand_pref() != 0; j++)
+            {
+                if (current[j].id == storage_swap_hand_pref())
+                {
+                    source = &current[j];
+                    break;
+                }
+            }
+            if (source->id != 0 && stored_item_stackable(source->id))
+            {
+                *other = *source;
+                other->count = 1;
+                if (source->count >= 2)
+                {
+                    source->count--;
+                }
+                else
+                {
+                    stored_item_clear(source);
+                    stored_item_table_compact(current, count);
+                }
+                storage_swap_note_hand(other->id);
+                return -1;
+            }
+        }
+#endif
         saved = *current;
 
         current->id = 0;
@@ -4806,7 +4888,12 @@ static void player_carry_tick(void)
         return;
     }
     player_compact_items();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (player->items[player->itemSlots - 1].id == 0 ||
+        stored_item_stack_slot(player->items, player->itemSlots, &player->held[HELD_ITEM]) >= 0)
+#else
     if (player->items[player->itemSlots - 1].id == 0)
+#endif
     {
         sound_play(8);
         player_set_mode(player, PLAYER_MODE_STORE_ITEM, player->facing38 + 0x1D, -2);
