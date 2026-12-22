@@ -80,6 +80,12 @@ enum PlayerFlag {
 #define TRAIL_LENGTH        10
 #define PLAYER_DAY_COUNTS   6
 #define PLAYER_BAG_SLOTS    8
+#ifdef VBTN_NATIVE
+static inline s32 player_bag_level(s16 level)
+{
+    return (u16)level <= 2 ? level : 0;
+}
+#endif
 #define PLAYER_TOOL_KINDS   5
 
 /* The fatigue limit: fatigue runs 0..PLAYER_FATIGUE_MAX. */

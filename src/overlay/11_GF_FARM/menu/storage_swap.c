@@ -96,6 +96,24 @@ static s32 storage_swap_cursor = 0;
 static s32 storage_swap_pick = 0;
 
 static s32 storage_swap_marked = SPOT_NONE;
+#ifdef VBTN_NATIVE
+static int storage_spot_valid(s32 spot, s32 slots)
+{
+    return (u32)spot <= (u32)slots || ((u32)spot - SPOT_HELD_ITEM) <= (u32)slots;
+}
+
+static void storage_validate_cursor(s32 slots)
+{
+    if (!storage_spot_valid(storage_swap_cursor, slots))
+    {
+        storage_swap_cursor = SPOT_HELD_TOOL;
+        storage_swap_state = SWAP_BROWSE;
+        storage_swap_marked = SPOT_NONE;
+    }
+    if (!storage_spot_valid(storage_swap_marked, slots))
+        storage_swap_marked = SPOT_NONE;
+}
+#endif
 
 static void storage_swap_reset(void) {
     storage_swap_state = SWAP_IDLE;
@@ -212,7 +230,14 @@ static void storage_swap_screen(void) {
     text_draw_plain(text, LOCALIZED(text_bank.messages.swap_rucksack), 29, 94);
     storage_draw_spot(rows, SPOT_HELD_TOOL, &game_state.player.held[HELD_TOOL]);
     storage_draw_spot(rows, SPOT_HELD_ITEM, &game_state.player.held[HELD_ITEM]);
+#ifdef VBTN_NATIVE
+    s32 level = player_bag_level(game_state.player.rucksackLevel);
+    s32 slots = 2 << level;
+    storage_validate_cursor(slots);
+    for (i = 0; i < slots; i++) {
+#else
     for (i = 0; i < math_int_pow(2, game_state.player.rucksackLevel + 1); i++) {
+#endif
         storage_draw_spot(rows, i + SPOT_TOOL_FIRST, &game_state.player.tools[i]);
         storage_draw_spot(rows, i + SPOT_ITEM_FIRST, &game_state.player.items[i]);
     }
@@ -288,7 +313,12 @@ static void storage_swap_screen(void) {
                     dir += SPOT_RIGHT;
                     break;
                 }
+#ifdef VBTN_NATIVE
+                storage_swap_cursor = storage_spots[storage_swap_cursor].next_spot[level + dir * 3];
+                storage_validate_cursor(slots);
+#else
                 storage_swap_cursor = storage_spots[storage_swap_cursor].next_spot[game_state.player.rucksackLevel + dir * 3];
+#endif
                 sound_play(5);
             }
         }
@@ -423,8 +453,13 @@ static void storage_item_swap(FarmStoredItem *a, FarmStoredItem *b) {
 static FarmStoredItem *storage_spot_item(s32 spot) {
     if (spot == SPOT_HELD_TOOL) return &game_state.player.held[0];
     if (spot == SPOT_HELD_ITEM) return &game_state.player.held[1];
+#ifdef VBTN_NATIVE
+    if (spot < SPOT_HELD_ITEM) return &game_state.player.tools[spot - SPOT_TOOL_FIRST];
+    return &game_state.player.items[spot - SPOT_ITEM_FIRST];
+#else
     if (spot < SPOT_HELD_ITEM) return &game_state.player.held[1 + spot];
     return &game_state.player.held[spot];
+#endif
 }
 
 /* Draw the marker for spot `index`; with a stored item there, place it through
