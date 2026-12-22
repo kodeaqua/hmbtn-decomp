@@ -131,6 +131,17 @@ static s16 status_recipe_count;
 static AnimState status_page_sprites[3];
 AnimState status_cursor_sprite;
 AnimState status_mark_sprite;
+#ifdef VBTN_NATIVE
+static AnimState *status_sprite_at(u32 index)
+{
+    if (index < 3)
+        return &status_page_sprites[index];
+    return index == 3 ? &status_cursor_sprite : &status_mark_sprite;
+}
+#endif
+#ifdef VBTN_NATIVE
+static void (*vbtn_status_draw)(void);
+#endif
 
 /* A one-shot latch: set once, drawn while set, cleared to reset. */
 static s32 status_latch = 0;
@@ -422,7 +433,11 @@ static void status_load_sprites(void) {
     texture_pack_load(STAGING_BUFFER + sizeof(FarmPack));
     status_pack = *(FarmPack *)STAGING_BUFFER;
     for (i = 0; i < 5; i++) {
+#ifdef VBTN_NATIVE
+        anim_bind_file(status_sprite_at(i), (AnimFile *)(status_pack.bytes + status_sprite_offsets[i]));
+#else
         anim_bind_file(&status_page_sprites[i], (AnimFile *)(status_pack.bytes + status_sprite_offsets[i]));
+#endif
     }
 }
 
@@ -454,6 +469,11 @@ void status_page_step(void)
         }
         break;
     case STATUS_STEP_PAGE:
+#ifdef VBTN_NATIVE
+        if (vbtn_status_draw)
+            vbtn_status_draw();
+        else
+#endif
         status_page_tick();
         break;
     case STATUS_STEP_CLOSE_FADE_OUT:
@@ -466,6 +486,9 @@ void status_page_step(void)
     case STATUS_STEP_CLOSE_FADE_IN:
         if (ready == 1) {
             status_sequence_step = STATUS_STEP_IDLE;
+#ifdef VBTN_NATIVE
+            vbtn_status_draw = 0;
+#endif
             farm_unpause();
         }
         break;
@@ -518,6 +541,26 @@ static void status_page_close(void) {
     status_sequence_step = STATUS_STEP_CLOSE_FADE_OUT;
 }
 
+#ifdef VBTN_NATIVE
+void vbtn_status_open(void (*draw)(void))
+{
+    vbtn_status_draw = draw;
+    status_page_open();
+}
+
+void vbtn_status_close(void)
+{
+    status_page_close();
+}
+
+void vbtn_status_close_to_title(void)
+{
+    status_sequence_step = STATUS_STEP_IDLE;
+    vbtn_status_draw = 0;
+    game_state.globalFlags &= ~GLOBAL_FLAG_CONTINUE;
+    farm_area.mode.eventMode = FARM_MODE_DEMO_END;
+}
+#endif
 /* Draw the summary page: the score, the player's gold, the named entries, the list, the marks and the low-stock messages. */
 static void status_draw_summary(void) {
     s32 value;
@@ -551,7 +594,11 @@ static void status_draw_summary(void) {
 }
 
 static void status_draw_sprite_label(s32 sprite, s32 anim, u16 *text, s16 x, s16 y) {
+#ifdef VBTN_NATIVE
+    anim_draw_sprt_cursor(&current_frame->otTags[0][26], status_sprite_at(sprite), anim & 0xFF, 0,
+#else
     anim_draw_sprt_cursor(&current_frame->otTags[0][26], &status_page_sprites[sprite], anim & 0xFF, 0,
+#endif
                   x, y);
     text_draw_plain(&current_frame->otTags[0][21], text, x + 24, y + 4);
 }
@@ -631,7 +678,11 @@ typedef struct FarmStatusMark {
 } FarmStatusMark;
 
 static void status_draw_entry(s32 value, s32 sprite, s32 animation, s32 frame, u16 *text, s16 x, s16 y) {
+#ifdef VBTN_NATIVE
+    anim_draw_sprt_cursor(&current_frame->otTags[0][26], status_sprite_at(sprite), animation & 0xFF,
+#else
     anim_draw_sprt_cursor(&current_frame->otTags[0][26], &status_page_sprites[sprite], animation & 0xFF,
+#endif
                   frame & 0xFF, x, y);
     text_draw_plain(&current_frame->otTags[0][21], text, x + 24, y + 2);
     status_draw_glyph_run_4(value, x + 96, y + 16);

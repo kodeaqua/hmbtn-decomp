@@ -99,6 +99,10 @@ void farm_run_frame_subsystems(void)
     SCRATCHPAD_STACK_ENTER();
     farm_callback_reset();
     weather_fx_frame();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    extern void vbtn_farm_settings_tick(void);
+    vbtn_farm_settings_tick();
+#endif
     item_storage_reset();
     mine_update_transition();
     scroll_camera_rotate();
