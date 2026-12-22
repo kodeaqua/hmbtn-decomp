@@ -974,7 +974,7 @@ static void farm_roll_stray_dogs(void) {
 /* Is a dead farm item of a kind `kind` selects? `kind` bit 1 matches items that died of age, bit 2
  * the others. `mode` picks the tables: bit 4 the chickens, and bits 1 and 2 the livestock (bit 2
  * for records with ACTOR_FLAG_BIT16, bit 1 for the rest). */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static s32 farm_kind_matches_flags(FarmActor *object, u32 kind)
 {
     u32 flags;
@@ -995,7 +995,7 @@ static s32 farm_kind_matches_flags(FarmActor *object, u32 kind)
 #endif
 s32 farm_kind_selected(s32 mode, u32 kind)
 {
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     s32 farm_kind_matches_flags(FarmActor *object, u32 kind)
     {
         u32 flags;
@@ -1328,7 +1328,7 @@ static u16 farm_move_compare_table[10] = {
 };
 
 /* Compare both coordinate pairs three ways and look the pair up in the table. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static s32 farm_move_compare(s32 a, s32 b)
 {
     if (a == b) {
@@ -1342,7 +1342,7 @@ static s32 farm_move_compare(s32 a, s32 b)
 #endif
 static u16 farm_move_table_lookup(FarmActor *state)
 {
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     s32 farm_move_compare(s32 a, s32 b)
     {
         if (a == b) {
@@ -2001,7 +2001,7 @@ static u16 farm_heading_table[10] = {
 
 /* Classify the object's heading from its two coordinate pairs; when it is close to its target on
  * both axes, clear ACTOR_FLAG_APPROACHING_PLAYER (0x2000) and report 0 instead. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static s32 farm_heading_compare(s32 a, s32 b)
 {
     if (a == b) {
@@ -2015,7 +2015,7 @@ static s32 farm_heading_compare(s32 a, s32 b)
 #endif
 static u16 farm_heading_classify(FarmActor *state)
 {
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     s32 farm_heading_compare(s32 a, s32 b)
     {
         if (a == b) {

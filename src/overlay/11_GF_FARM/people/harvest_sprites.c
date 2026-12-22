@@ -1281,7 +1281,7 @@ static s32 harvest_obj_move_action_tick(FarmHelper *helper) {
  * to, in PLACE_5 it hands over and fetches, in PLACE_4 it fetches and claims. While
  * it runs, its task is saved to be restored later. When it stops it plays action 7
  * and returns 1. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static void harvest_helper_arrive_or_wait(FarmHelper *o, s16 kind, u32 mask) {
     if (o->actor.place.location == kind) {
         o->targetAnimal = SLOT_NONE;
@@ -1300,7 +1300,7 @@ static s32 harvest_obj_carry_tick(FarmHelper *object) {
     s32 result;
     VECTOR pos;
 
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     void harvest_helper_arrive_or_wait(FarmHelper *o, s16 kind, u32 mask) {
         if (o->actor.place.location == kind) {
             o->targetAnimal = SLOT_NONE;

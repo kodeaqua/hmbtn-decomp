@@ -384,7 +384,7 @@ static void swind_stub_2(void) {
 }
 
 /* One frame of the window, dispatched on swind_state. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static void swind_screen_area_copy(s32 restore) {
     u_long *buffer = (u_long *)STAGING_BUFFER;
 
@@ -398,7 +398,7 @@ static void swind_screen_area_copy(s32 restore) {
 #endif
 void swind_window_tick(void) {
     /* Save (0) or restore (1) the screen area behind the window. */
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     void swind_screen_area_copy(s32 restore) {
         u_long *buffer = (u_long *)STAGING_BUFFER;
 

@@ -187,9 +187,15 @@ static u32 pda_menu_last_held;
 static u32 pda_menu_last_arm;
 static PdaAllInfo pda_all_info;
 /* Card-slot results, filled by McxGetApl / McxGetTime / McxGetSerial. */
+#ifdef VBTN_NATIVE
+static int pda_apl_result;
+static PdaCardInfo pda_time_info;
+static unsigned long pda_serial_no;
+#else
 static long pda_apl_result;
 static PdaCardInfo pda_time_info;
 static u_long pda_serial_no;
+#endif
 static u8 pda_getmem_buffer[128];
 static s32 pda_getmem_field;
 static s32 pda_getmem_last_pad;
@@ -495,7 +501,11 @@ static s32 pda_hide_trans_page(s32 action) {
 /* "Get serial" page: action 2 reads the serial number, anything else prints it. */
 static int pda_get_serial_page(s32 action) {
     if (action != PDA_ACTION_EXEC) {
+#ifdef VBTN_NATIVE
+        FntPrint("    serial No. : %x \n", (unsigned int)pda_serial_no);
+#else
         FntPrint("    serial No. : %x \n", pda_serial_no);
+#endif
         return 0;
     }
 #ifdef VBTN_NATIVE

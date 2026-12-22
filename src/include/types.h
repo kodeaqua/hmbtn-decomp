@@ -1,5 +1,8 @@
 #ifndef TYPES_H
 #define TYPES_H
+#ifdef VBTN_NATIVE
+#include <stdint.h>
+#endif
 
 /* Primitive integer typedefs shared across the source tree. */
 

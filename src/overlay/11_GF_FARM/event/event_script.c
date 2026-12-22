@@ -152,7 +152,11 @@ static s32 vram_stash_block(u8 *data, s16 x, s16 y)
                 dest -= dest & 3;
             }
             vram_stash_tail = dest;
+#ifdef VBTN_NATIVE
+            memcpy((void *)(uintptr_t)dest, p, size);
+#else
             memcpy((void *)dest, p, size);
+#endif
             DrawSync(0);
             return 0;
         }
@@ -226,13 +230,21 @@ u8 *event_chunk_read_back(u8 *buffer, s16 x, s16 y, u32 chunk)
             DrawSync(0);
             data = buffer + column * 2;
             tail = buffer + rect.w * rect.h * 2;
+#ifdef VBTN_NATIVE
+            memcpy(tail, (void *)(uintptr_t)vram_stash_tail,
+#else
             memcpy(tail, (void *)vram_stash_tail,
+#endif
                    vram_chunk_offsets[chunk + 1] - vram_stash_rect.w * vram_stash_rect.h * 2);
         }
         else
         {
             start -= vram_stash_rect.w * vram_stash_rect.h * 2;
+#ifdef VBTN_NATIVE
+            data = (u8 *)(uintptr_t)vram_stash_tail + start;
+#else
             data = (u8 *)vram_stash_tail + start;
+#endif
         }
     }
     else
@@ -778,7 +790,11 @@ static s32 event_chunk_checksum(u32 *src, u32 size)
 {
     u32 i;
     s32 sum;
+#ifdef VBTN_NATIVE
+    if ((uintptr_t)src & 3)
+#else
     if ((u32)src & 3)
+#endif
     {
         SystemError(0x43, 0x190);
     }
@@ -1495,7 +1511,11 @@ static void event_block_unpack(u16 *buffer)
     event_block_bind_sprites(block);
     if (size != 0)
     {
+#ifdef VBTN_NATIVE
+        memmove((unsigned char *)(uintptr_t)top, event_block_entry_ptr(block, 0), size);
+#else
         memmove((unsigned char *)top, event_block_entry_ptr(block, 0), size);
+#endif
         event_block_base = top;
         event_block_collect_results(block);
         event_actors_load_sprites(block);
@@ -1648,7 +1668,11 @@ static void event_actors_load_sprites(FarmEventBlock *block)
 
     for (i = 2; i < 26; i++)
     {
+#ifdef VBTN_NATIVE
+        file = (struct AnimFile *)(uintptr_t)(event_block_base + event_block_offsets[i - 2]);
+#else
         file = (struct AnimFile *)(event_block_base + event_block_offsets[i - 2]);
+#endif
         flag = &block->slotFlags[i - 2];
         code = *flag;
         id = code & ~EVENT_SLOT_FLAG_BITS;

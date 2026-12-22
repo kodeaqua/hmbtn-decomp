@@ -528,6 +528,9 @@ void gs_work_release(void *end) {
 }
 
 static s32 main_region_gap_const(void) {
+#ifdef VBTN_NATIVE
+    return (s32)((uintptr_t)region_base - (uintptr_t)farm_area.loadWindow) - 0x83000;
+#else
     s32 region = (s32)region_base;
     s32 base = (s32)overlay_region_table[OVERLAY_HIGH];
     s32 offset = 0xFFF7D000;
@@ -536,6 +539,7 @@ static s32 main_region_gap_const(void) {
     region -= base;
     region += offset;
     return region - (end - base);
+#endif
 }
 
 /* Free bytes between farm_area.loadWindow and region_base, less farm_section_size and a fixed
@@ -564,8 +568,13 @@ u8 *main_region_free_start(void) {
     return region_base - main_region_free_bytes();
 }
 
+#ifdef VBTN_NATIVE
+uintptr_t main_get_region_base(void) {
+    return (uintptr_t)region_base;
+#else
 s32 main_get_region_base(void) {
     return (s32)region_base;
+#endif
 }
 
 /* Start a frame: point the GS work area at its work base, select its ordering-table block (0x3000

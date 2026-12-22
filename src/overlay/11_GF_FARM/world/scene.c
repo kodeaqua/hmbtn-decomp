@@ -877,7 +877,7 @@ static void scene_assign_slots(void)
 /* Pass the hidden flag around the three slot entries. The first stage waits until
  * the item is shipped; then each slot counts up to its limit and hands the flag on.
  * The last stage clears the shipped flag when it completes. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static s32 scene_slot_handoff_step(FarmSceneModel * owner, FarmSceneModel * other, s32 nextStage)
 {
     FarmMorph *counter;
@@ -901,7 +901,7 @@ static void scene_flag_stage_tick(void)
     /* Count one step on `owner`'s counter; when it reaches its limit, reset both
      * counters, hide `owner`, show `other`, record `nextStage` as the next stage and
      * return 1. */
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     s32 scene_slot_handoff_step(FarmSceneModel * owner, FarmSceneModel * other, s32 nextStage)
     {
         FarmMorph *counter;

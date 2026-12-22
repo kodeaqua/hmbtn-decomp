@@ -237,7 +237,7 @@ static s32 ground_xyz_in_clip(long *first, long *second) {
 
 /* Return 0 when a primitive of `object` is under *ground_pos (the hit is in
  * ground_hit_prim_ptr), 1 when none is. */
-#if defined(VBTN_NATIVE) && defined(__ANDROID__)
+#if defined(VBTN_NATIVE) && defined(__linux__)
 static s32 ground_triangle_under(SVECTOR *a, SVECTOR *b, SVECTOR *c) {
     VECTOR *pos;
 
@@ -281,7 +281,7 @@ static s32 ground_primitive_under(TmdObject *table, TmdObject *object) {
     SVECTOR *vertices;
     u8 *primitives;
 
-#if !defined(VBTN_NATIVE) || !defined(__ANDROID__)
+#if !defined(VBTN_NATIVE) || !defined(__linux__)
     s32 ground_triangle_under(SVECTOR *a, SVECTOR *b, SVECTOR *c) {
         VECTOR *pos;
 
