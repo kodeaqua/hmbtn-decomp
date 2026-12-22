@@ -445,6 +445,7 @@ static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
     while (*label && count < sizeof(glyphs) / sizeof(*glyphs) - 1) {
         char c = *label++;
         glyphs[count++] = c == ' ' ? TEXT_CODE_SPACE :
+                          c == '?' ? 0x62 :
                           c == ':' ? 0x66 :
                           c >= 'a' && c <= 'z' ? 0x20 + c - 'a' :
                           c >= '0' && c <= '9' ? 0x40 + c - '0' : c - 'A';
@@ -505,8 +506,8 @@ static void vbtn_farm_settings_draw(void)
         {"Mute"},
         {"Smoothing", "Renderer"}
     };
-    static const int rows[] = {4, 3, 3, 1, 2, 2, 2};
-    static const char *const titles[] = {"VanillaBTN", "Settings", "Display", "Audio", "Graphics", "Back to Title", "Exit"};
+    static const int rows[] = {4, 3, 3, 1, 2};
+    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
     static const int settings[][4] = {
         {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 3}
     };
@@ -519,7 +520,7 @@ static void vbtn_farm_settings_draw(void)
     if (page >= VANILLA_TITLE) {
         if (dialog_ready && !dialog_closing) {
             if (esc || (pressed & PAD_CIRCLE) || confirm) {
-                dialog_closing = confirm && !esc && !(pressed & PAD_CIRCLE) && dialog_row == 0 ? 2 : 1;
+                dialog_closing = confirm && !esc && !(pressed & PAD_CIRCLE) && dialog_row == 1 ? 2 : 1;
                 dialog_frame = 0;
                 sound_play(dialog_closing == 2 ? SOUND_MENU_CONFIRM : 1);
             } else if (input_pad1->triggered & (PAD_UP | PAD_DOWN)) {
@@ -543,13 +544,14 @@ static void vbtn_farm_settings_draw(void)
         sound_play(0);
         page = page == VANILLA_PAUSE ? pause_pages[row] : VANILLA_DISPLAY + row;
         if (page >= VANILLA_TITLE) {
-            dialog_row = 1;
+            dialog_row = 0;
             dialog_frame = dialog_ready = dialog_closing = 0;
         } else
             row = 0;
         failed = 0;
     } else if (input_pad1->triggered & (PAD_UP | PAD_DOWN)) {
         row = (row + count + ((input_pad1->triggered & PAD_DOWN) ? 1 : -1)) % count;
+        failed = 0;
         sound_play(5);
     } else if (option >= 0 && (confirm || (pressed & (PAD_LEFT | PAD_RIGHT)))) {
         failed = vbtn_menu_option(option, (pressed & PAD_LEFT) ? -1 : 1) == 0;
@@ -561,24 +563,9 @@ static void vbtn_farm_settings_draw(void)
     input_pad1->triggered &= ~consumed;
     if (page == VANILLA_CLOSED)
         return;
-    int visible_page = page >= VANILLA_TITLE ? VANILLA_PAUSE : page;
-    count = rows[visible_page - 1];
     u_long *ot = current_frame->otTags[0];
-    /* Keep the Rucksack's left margin and separate the controls from the items. */
-    window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
-    window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
-    const char *title = titles[page - 1];
-    vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title, 160 - (s16)strlen(title) * 4, 35);
-    for (int i = 0; i < count; ++i) {
-        s16 y = 58 + 17 * i;
-        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[visible_page - 1][i], 55, y);
-        int setting = settings[visible_page - 1][i];
-        if (setting >= 0)
-            vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
-    }
-    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], 43, 58 + 17 * row);
     if (page >= VANILLA_TITLE) {
-        if (menu_box_animate(&ot[19], 1, 140, 105, 40, 30, &dialog_frame, 6, !dialog_closing)) {
+        if (menu_box_animate(&ot[19], 1, 64, 65, 192, 110, &dialog_frame, 6, !dialog_closing)) {
             if (dialog_closing) {
                 if (dialog_closing == 2) {
                     if (page == VANILLA_EXIT)
@@ -592,27 +579,61 @@ static void vbtn_farm_settings_draw(void)
                 page = VANILLA_PAUSE;
             } else {
                 dialog_ready = 1;
-                text_draw_plain(&ot[18], text_bank.messages.prompt_yes_no, 142, 107);
-                ui_draw_icon_0b_1(&ot[17], 148, 113 + 12 * dialog_row);
+                int exit_game = page == VANILLA_EXIT;
+                const char *prompt = exit_game ? "Exit game?" : "Return to title?";
+                vbtn_text_label(&ot[18], prompt, 160 - (s16)strlen(prompt) * 4, 76);
+                vbtn_text_label(&ot[18], "Unsaved progress", 80, 96);
+                vbtn_text_label(&ot[18], "will be lost", 80, 112);
+                vbtn_text_label(&ot[18], "Cancel", 96, 133);
+                vbtn_text_label(&ot[18], exit_game ? "Exit Game" : "Return to Title", 96, 151);
+                ui_draw_icon_0b_1(&ot[17], 84, 133 + 18 * dialog_row);
             }
         }
+        return;
     }
+    int pause = page == VANILLA_PAUSE;
+    s16 left = pause ? 109 : 55;
+    s16 top = pause ? 83 : 58;
+    count = rows[page - 1];
+    if (pause) {
+        window_frame_draw_at(&ot[28], 1, 84, 53, 152, 101);
+        window_frame_draw_at(&ot[27], 1, 84, 160, 152, 27);
+    } else {
+        window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
+        window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
+    }
+    const char *title = titles[page - 1];
+    vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
+                    160 - (s16)strlen(title) * 4, pause ? 63 : 35);
+    for (int i = 0; i < count; ++i) {
+        s16 y = top + 17 * i;
+        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[page - 1][i], left, y);
+        int setting = settings[page - 1][i];
+        if (setting >= 0)
+            vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
+    }
+    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 12, top + 17 * row);
     static u16 cross[] = {0x006E, TEXT_END};
     static u16 circle[] = {0x006D, TEXT_END};
 
     /* The Rucksack hint uses the letter D and the game button glyphs. */
     u_long *help = &ot[OPTIONS_LAYER_TEXT];
+    if (pause) {
+        text_draw_plain(help, cross, 101, 166);
+        vbtn_text_label(help, "Select", 114, 166);
+        text_draw_plain(help, circle, 174, 166);
+        vbtn_text_label(help, "Back", 187, 166);
+        return;
+    }
     vbtn_text_label(help, "D", 43, 168);
     text_draw_plain(help, cross, 43, 180);
     text_draw_plain(help, circle, 43, 192);
     vbtn_text_label(help, "Button: Move Cursor", 56, 168);
     vbtn_text_label(help, "Button: Select Item", 56, 180);
     vbtn_text_label(help, "Button: Go Back", 56, 192);
-    if (failed)
-        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], "Change failed", 43, 205);
-    else if (page == VANILLA_TITLE)
-        vbtn_text_label(help, "Unsaved progress will be lost", 43, 205);
-    else if (page == VANILLA_GRAPHICS)
-        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], "Renderer on restart", 43, 205);
+    if (page == VANILLA_GRAPHICS && row == 1)
+        vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
+    else if (failed)
+        vbtn_text_label(help, "Change failed", 43, 205);
 }
 #endif
