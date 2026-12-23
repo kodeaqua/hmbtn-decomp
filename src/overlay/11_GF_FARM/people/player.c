@@ -4192,7 +4192,7 @@ static void player_draw_bin_marker(FarmPlayer *player)
     {
         anim_draw_sprt_cursor(&current_frame->ot[40], &ui_icon_anim, 0xE,
                               (game_state.frameCount >> 2) & 1,
-                              screen.x, (screen.y - 50));
+                              screen.x, (screen.y - 34)); /* the finger ends just over the roof */
     }
 }
 #endif
