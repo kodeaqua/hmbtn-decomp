@@ -22,6 +22,10 @@ void item_result_begin_state7(void);
 void item_result_begin_state4(void);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 void item_result_begin_bin(void);
+void item_bin_sync(void);
+void item_bin_note_shipped(s16 id);
+void item_bin_note_basket(s16 id);
+void item_bin_note_merged(void);
 struct TmdHeader;
 s32 item_bin_spot(struct TmdHeader *ground, VECTOR *from, VECTOR *spot);
 #endif

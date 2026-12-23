@@ -780,7 +780,11 @@ s32 estate_chicken_feed_take(u16 amount) {
 }
 
 /* Ship one item: add it to the shipment's bin and value, and count large, medium and small fish toward the goal. */
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static s32 estate_shipment_count_in(s32 itemId) {
+#else
 s32 estate_shipment_add(s32 itemId) {
+#endif
     FarmShipment *shipment;
     s32 id;
     s32 index;
@@ -805,6 +809,32 @@ s32 estate_shipment_add(s32 itemId) {
     return 1;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The same, and the bin screen lists the item. */
+s32 estate_shipment_add(s32 itemId) {
+    s32 counted;
+
+    item_bin_sync();
+    counted = estate_shipment_count_in(itemId);
+    item_bin_note_shipped(itemId);
+    return counted;
+}
+
+/* Take one item out of the shipment again. */
+s32 estate_shipment_remove(s32 itemId) {
+    FarmShipment *shipment = &game_state.progress.estate.shipment;
+    s32 index = estate_item_slot_index(itemId);
+
+    if ((u32)(itemId - ITEM_LARGE_FISH) < 3U) {
+        game_state.progress.estate.shipmentTotal--;
+    }
+    shipment->shippedValue -= item_sell_price(itemId);
+    if (index != -1 && shipment->counts[index] != 0) {
+        shipment->counts[index]--;
+    }
+    return 1;
+}
+#endif
 /* The shipment bin of an item, or -1 when the item is not shipped. */
 s16 estate_item_slot_index(s32 itemId) {
     ItemId id;
@@ -896,7 +926,11 @@ s32 estate_shipment_count(s32 id) {
 }
 
 /* Add one item to the basket. Returns 1 when the basket is full and the item was not taken. */
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static s32 estate_basket_count_in(s32 itemId) {
+#else
 s32 estate_basket_add(s32 itemId) {
+#endif
     FarmBasket *basket;
     s16 id16;
     ItemId id;
@@ -918,8 +952,25 @@ s32 estate_basket_add(s32 itemId) {
     return 1;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The same, and the item is remembered for the bin screen. */
+s32 estate_basket_add(s32 itemId) {
+    s32 full;
+
+    item_bin_sync();
+    full = estate_basket_count_in(itemId);
+    if (!full) {
+        item_bin_note_basket(itemId);
+    }
+    return full;
+}
+#endif
 /* Move the basket into the shipment: add its counts and value to the shipment. */
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static s32 estate_basket_count_out(void) {
+#else
 s32 estate_basket_merge(void) {
+#endif
     FarmShipment *shipment = &game_state.progress.estate.shipment;
     FarmBasket *basket = &game_state.progress.estate.basket;
     s32 total;
@@ -942,6 +993,19 @@ s32 estate_basket_merge(void) {
     return 1;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The same, and the bin screen lists what was in the basket. */
+s32 estate_basket_merge(void) {
+    s32 merged;
+
+    item_bin_sync();
+    merged = estate_basket_count_out();
+    if (merged) {
+        item_bin_note_merged();
+    }
+    return merged;
+}
+#endif
 /* Take the ESTATE_FLAG_ITEM_83 item once: sets ESTATE_FLAG_TAKE_ONCE and returns 1 the first time. */
 s32 estate_flag_take_once(void) {
     u32 *flags = &game_state.progress.estate.estateFlags;

@@ -228,6 +228,9 @@ s32 estate_fish_food_take(u16 amount);
 void estate_chicken_feed_add(u16 mode, u16 amount);
 s32 estate_chicken_feed_take(u16 amount);
 s32 estate_shipment_add(s32 itemId);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+s32 estate_shipment_remove(s32 itemId);
+#endif
 s16 estate_item_slot_index(s32 itemId);
 void estate_feed_bins_clear(void);
 s32 estate_shipment_settle(void);

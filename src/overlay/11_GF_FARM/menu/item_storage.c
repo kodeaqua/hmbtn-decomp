@@ -150,11 +150,18 @@ static s16 item_anim_tick = 0;
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 /* The shipping bin screen (an enhancement): the cabinet's screen with the bin's own 8 x 8 slots in
- * place of the cabinet. What is in them is shipped when the screen closes, so until then it can be
- * taken back; the save keeps nothing but the shipped counts. */
+ * place of the cabinet. They list what was shipped and is not paid for yet, however it got there. It is
+ * taken out of the shipment while the screen is open and shipped again when it closes, so until the
+ * collector pays it can be taken back. The save keeps nothing but the shipped counts, so the list
+ * lasts as long as the game runs. */
 #define MSG_STORAGE_BIN_HINT 0x3AC
 static s32 item_bin_mode = 0;
 static FarmStoredItem item_bin_stage[ITEM_STORE_SLOTS];
+static s32 item_bin_open_units = -1;    /* the units listed when the screen opened; -1: it is closed */
+static FarmShipment item_bin_seen;      /* the shipment the list belongs to */
+#define ITEM_BASKET_SLOTS 30    /* what the basket holds */
+static FarmStoredItem item_basket_list[ITEM_BASKET_SLOTS];  /* the same for the basket */
+static FarmBasket item_basket_seen;
 static u16 item_bin_title[] = {0x0012, 0x0027, 0x0028, 0x002F, 0x002F, 0x0028, 0x002D,
                                0x0026, 0x0FFD, 0x0001, 0x0028, 0x002D, 0xFFFF};
 
@@ -179,18 +186,85 @@ static s32 item_bin_send(FarmStoredItem *src, s32 amount) {
     return total;
 }
 
-/* Ship what the bin's list holds, unit by unit as a thrown item is, and empty it. */
-static void item_bin_ship(void) {
+/* Before the shipment or the basket changes: when it is not the one the list was made for, because it
+ * was paid or another game was loaded, the list starts empty. */
+void item_bin_sync(void) {
+    if (memcmp(&item_bin_seen, &game_state.progress.estate.shipment, sizeof(item_bin_seen)) != 0) {
+        memset(item_bin_stage, 0, sizeof(item_bin_stage));
+    }
+    if (memcmp(&item_basket_seen, &game_state.progress.estate.basket, sizeof(item_basket_seen)) != 0) {
+        memset(item_basket_list, 0, sizeof(item_basket_list));
+    }
+}
+
+static void item_bin_see(void) {
+    memcpy(&item_bin_seen, &game_state.progress.estate.shipment, sizeof(item_bin_seen));
+    memcpy(&item_basket_seen, &game_state.progress.estate.basket, sizeof(item_basket_seen));
+}
+
+static void item_bin_list(FarmStoredItem *table, s32 slots, s16 id) {
+    FarmStoredItem unit;
+
+    if (item_bin_accepts(id)) {
+        stored_item_set(&unit, id, 0, 1);
+        stored_item_table_put(table, slots, &unit, 1);
+    }
+}
+
+/* After an item was shipped, went into the basket, or the basket was emptied into the shipment. */
+void item_bin_note_shipped(s16 id) {
+    if (item_bin_open_units < 0) {
+        item_bin_list(item_bin_stage, ITEM_STORE_SLOTS, id);
+    }
+    item_bin_see();
+}
+
+void item_bin_note_basket(s16 id) {
+    item_bin_list(item_basket_list, ITEM_BASKET_SLOTS, id);
+    item_bin_see();
+}
+
+void item_bin_note_merged(void) {
+    s32 i;
+
+    for (i = 0; i < ITEM_BASKET_SLOTS; i++) {
+        stored_item_table_put(item_bin_stage, ITEM_STORE_SLOTS, &item_basket_list[i], STORED_ITEM_STACK_MAX);
+        stored_item_clear(&item_basket_list[i]);
+    }
+    item_bin_see();
+}
+
+/* Call `each` for every unit of the bin's list. Returns how many there are. */
+static s32 item_bin_each(s32 (*each)(s32 id)) {
+    s32 units = 0;
     s32 i;
     s32 n;
 
     for (i = 0; i < ITEM_STORE_SLOTS; i++) {
         for (n = 0; item_bin_stage[i].id != 0 && n < item_bin_stage[i].count; n++) {
-            estate_shipment_add(item_bin_stage[i].id);
-            event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
+            each(item_bin_stage[i].id);
+            units++;
         }
-        stored_item_clear(&item_bin_stage[i]);
     }
+    return units;
+}
+
+/* The screen opens: what the list holds is out of the shipment. */
+static void item_bin_take_out(void) {
+    item_bin_sync();
+    item_bin_open_units = item_bin_each(estate_shipment_remove);
+    item_bin_see();
+}
+
+/* The screen closed: ship what the list holds, unit by unit as a thrown item is. */
+static void item_bin_ship(void) {
+    if (item_bin_open_units < 0) {
+        return;
+    }
+    if (item_bin_each(estate_shipment_add) > item_bin_open_units) {
+        event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
+    }
+    item_bin_open_units = -1;
 }
 
 /* Move up to `amount` of a stack onto an empty cell or its own kind, where the cell takes the item.
@@ -371,7 +445,7 @@ static void item_result_reset(void);
 /* Open the shipping bin screen the way the cabinet's opens. */
 void item_result_begin_bin(void) {
     item_result_reset();
-    memset(item_bin_stage, 0, sizeof(item_bin_stage));
+    item_bin_take_out();
     item_bin_mode = 1;
     game_state.globalFlags |= GLOBAL_FLAG_TRANSITION_BEGIN;
     sound_play(SOUND_MENU_OPEN_CLOSE);
