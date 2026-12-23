@@ -109,6 +109,15 @@ static s16 storage_amount_value = 1;
 /* Whether the hand just took items, so the pull-out animation plays when the screen closes. */
 static s32 storage_hand_pulled = 0;
 
+/* Note a pull when the hand now holds another item, or more of it, than `before`. */
+void storage_swap_note_hand(FarmStoredItem *before) {
+    FarmStoredItem *hand = &game_state.player.held[HELD_ITEM];
+
+    if (hand->id != 0 && (hand->id != before->id || hand->modifier != before->modifier || hand->count > before->count)) {
+        storage_hand_pulled = 1;
+    }
+}
+
 s32 storage_swap_take_pulled(void) {
     s32 pulled = storage_hand_pulled;
 
@@ -207,9 +216,6 @@ static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *s
         *refused = 0;
         storage_swap_amount = 0;
         picture_match_carried(id);
-        if (to == SPOT_HELD_ITEM) {
-            storage_hand_pulled = 1;
-        }
     }
     return 1;
 }
@@ -421,7 +427,16 @@ static void storage_swap_screen(void) {
                 if (storage_swap_marked == storage_swap_cursor) {
                     storage_swap_cursor = (storage_swap_marked < SPOT_HELD_ITEM) ? SPOT_HELD_TOOL : SPOT_HELD_ITEM;
                 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                {
+                    FarmStoredItem before = game_state.player.held[HELD_ITEM];
+
+                    refused = storage_swap_spots(storage_swap_marked, storage_swap_cursor);
+                    storage_swap_note_hand(&before);
+                }
+#else
                 refused = storage_swap_spots(storage_swap_marked, storage_swap_cursor);
+#endif
                 storage_swap_cursor = storage_swap_pick;
                 if (refused == 0) {
                     sound_play(0);

@@ -34,6 +34,7 @@
 #include "ui_icons.h"
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 #include "estate.h"
+#include "storage_swap.h"
 #endif
 
 /* One marker on the storage screen: its position, then twelve bytes of data. */
@@ -216,7 +217,7 @@ static s32 item_stack_move(FarmStoredItem *from, FarmStoredItem *to, s32 to_col,
 
 /* A drop on the bin screen, of the whole stack or one unit when `single`: from the rucksack anywhere
  * on the bin's list ships it, from the list onto a rucksack cell or the hand takes it back. */
-static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
+static s32 item_bin_move(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
     FarmStoredItem *from = item_row_at(from_col, from_row);
     FarmStoredItem *to = item_row_at(to_col, to_row);
     s32 amount = single ? 1 : STORED_ITEM_STACK_MAX;
@@ -230,6 +231,15 @@ static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32
         }
     }
     return item_stack_move(from, to, to_col, amount) != 0;
+}
+
+/* The same, and the player pulls out what the hand took when the screen closes. */
+static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
+    FarmStoredItem before = game_state.player.held[HELD_ITEM];
+    s32 moved = item_bin_move(from_col, to_col, from_row, to_row, single);
+
+    storage_swap_note_hand(&before);
+    return moved;
 }
 
 /* One unit of the bin's list back into the rucksack. */
