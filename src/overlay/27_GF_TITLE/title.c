@@ -3269,6 +3269,17 @@ static void title_draw_logo_wipe(s16 wipe) {
     anim_draw_sprt_cursor(&current_frame->otTags[0][34], &title_cursor_anim, 0x21, 0, wipe, 0);
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+extern s32 vbtn_wide_px;
+/* A wide picture shows more than the three tiles of a row reach: one more tile at each end. */
+static void title_draw_bg_ends(u_long *ot, s16 x, s16 y, s16 step) {
+    s32 row;
+    for (row = 0; vbtn_wide_px > 0 && row < 3; row++) {
+        anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, x - 320, y + row * step);
+        anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, x + 960, y + row * step);
+    }
+}
+#endif
 /* Scrolls the two 3x3 tile layers of the title background. Layer A wobbles with a
  * cosine, layer B with a sine. */
 static void title_draw_bg_scroll(void) {
@@ -3294,6 +3305,9 @@ static void title_draw_bg_scroll(void) {
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top - left, top + 480);
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top - (s16)(left - 320), top + 480);
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top - (s16)(left - 640), top + 480);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    title_draw_bg_ends(ot, top - left, top, 240);
+#endif
     if (game_state.frameCount & 1) {
         title_scroll_a++;
         laps_a = title_scroll_a / 960;
@@ -3313,6 +3327,9 @@ static void title_draw_bg_scroll(void) {
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top + left, top - 480);
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top + (s16)(left - 320), top - 480);
     anim_draw_sprt_cursor(ot, &title_cursor_anim, 0x25, 0, top + (s16)(left - 640), top - 480);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    title_draw_bg_ends(ot, top + left - 640, top, -240);
+#endif
     title_scroll_b++;
     laps_b = title_scroll_b / 960;
     title_scroll_b -= laps_b * 960;
