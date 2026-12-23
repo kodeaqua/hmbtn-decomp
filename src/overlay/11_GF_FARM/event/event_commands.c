@@ -711,6 +711,9 @@ s32 event_cmd_player_lock(s16 unlock, s16 lock_input, s32 unused2, s32 unused3)
     }
     else
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        player_leave_horse();
+#endif
         game_state.player.stateFlags |= PLAYER_FLAG_SCRIPTED;
     }
     if (lock_input == 0)

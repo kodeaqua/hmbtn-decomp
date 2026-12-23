@@ -140,7 +140,11 @@ void farm_load_anim8(s32 index) {
     s32 *entry;
     FarmLoadArea *farm;
     farm = &farm_area;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    { /* horse_load_sprite picks the places */
+#else
     if ((farm->mode.place.location == PLACE_FARM) || (farm->mode.place.location == 3)) {
+#endif
         DrawSync(0);
         ClearOTagR(current_frame->ot, FRAME_OT_DEPTH);
         amount = FARM_ANIM8_FIRST_SIZE;

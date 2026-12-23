@@ -110,6 +110,9 @@ enum AreaScene {
 #define SCENE_NONE 999
 
 /* The scene ids of the farm's buildings and mine entrances; the season is added. */
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#define BEACH_SCENE_BASE 0x38
+#endif
 #define HOUSE_SCENE_BASE 0x50
 #define BARN_SCENE_BASE 0x60
 #define COOP_SCENE_BASE 0x70
