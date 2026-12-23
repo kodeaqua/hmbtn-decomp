@@ -3013,6 +3013,11 @@ static s32 shop_buy_item_step(void)
             if (shop_buy_held_item == ITEM_GIFT) {
                 menu_request_open(2, 0xBC);
                 shop_set_step(SHOP_BUY_ITEM_MESSAGE_CLOSED, SHOP_BUY_ITEM_LEAVE);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            } else if (!player_hand_has_room(&game_state.player)) {
+                sound_play(2); /* the wrapped one needs the hand, and the rest of the stack a slot */
+                shop_set_step(SHOP_BUY_ITEM_LEAVE, SHOP_BUY_ITEM_START);
+#endif
             } else if (item_is_pickup_not_tool(shop_buy_held_item) == 1) {
                 menu_request_open(2, 0xB6);
                 menu_set_sound_enabled(0);
@@ -4578,6 +4583,13 @@ static s32 shop_item_menu_step(s32 *step, s32 base, FarmMenuRequest *request)
             break;
         case SHOP_TOOL_TAKE:
             shop_dialogue_tick_index = 0;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            if (game_state.player.held[HELD_ITEM].id == tool) {
+                /* Already in the hand: FADE_OUT takes the one unit. */
+                shop_set_step_offset(SHOP_TOOL_PAY, SHOP_TOOL_CHECK, base);
+                break;
+            }
+#endif
             event_item_can_take(tool, 1, 1, 1);
             event_cue_issue(tool, 0, 0, 0);
             shop_set_step_offset(SHOP_TOOL_CARRY_WAIT, SHOP_TOOL_PAY, base);

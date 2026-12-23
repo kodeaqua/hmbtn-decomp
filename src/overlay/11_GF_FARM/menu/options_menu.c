@@ -780,7 +780,7 @@ static void vbtn_farm_settings_draw(void)
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"}
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 3, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 2 : 3};
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 3, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
     static const int settings[][5] = {
         {-1, -1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}
@@ -796,7 +796,7 @@ static void vbtn_farm_settings_draw(void)
     }
 #endif
     int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
-    int first = VBTN_FIXED_DISPLAY && page == VANILLA_DISPLAY ? 1 : 0;
+    int first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
     int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][first + row];
     int confirm = pressed & PAD_CROSS;
     if (page >= VANILLA_TITLE) {
@@ -886,7 +886,7 @@ static void vbtn_farm_settings_draw(void)
         window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
     }
     const char *title = titles[page - 1];
-    first = VBTN_FIXED_DISPLAY && page == VANILLA_DISPLAY ? 1 : 0;
+    first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
     vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
                     160 - (s16)strlen(title) * 4, pause ? 63 : 35);
     for (int i = 0; i < count; ++i) {

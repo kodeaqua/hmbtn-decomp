@@ -33,6 +33,9 @@
 #include "texture_pack.h"
 #include "ui_icons.h"
 #include "villager.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void item_bin_remember(void);
+#endif
 
 /* Memory-card save header: the first block of a save file. */
 typedef struct
@@ -1619,6 +1622,9 @@ static void save_write_file_step(void)
         save_step = SAVE_STEP_DISCONNECTED;
         break;
     case SAVE_CARD_OK:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        item_bin_remember();
+#endif
         save_step = SAVE_STEP_DONE;
         break;
     case SAVE_CARD_READY:

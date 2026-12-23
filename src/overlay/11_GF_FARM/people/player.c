@@ -244,13 +244,16 @@ static s16 player_probe_target(FarmPlayer *player, VECTOR *pos, s32 kind_arg);
 static void player_carry_tick(void);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 static s32 player_hand_use_one(FarmPlayer *player);
-static s32 player_hand_has_room(FarmPlayer *player);
+static void player_hand_keep_one(FarmPlayer *player);
 #endif
 static void player_set_facing(s16 facing);
 static void thrown_item_clear(FarmThrownItem *item);
 static FarmThrownItem *thrown_item_spawn(VECTOR *pos, FarmStoredItem *item, s16 dir);
 static s32 thrown_item_land(FarmThrownItem *effect);
 static void thrown_item_retire(FarmThrownItem *item);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static void thrown_item_return(FarmThrownItem *item);
+#endif
 static void stored_item_release(void *p);
 static void player_load_tool_anim(FarmPlayer *player, s32 reload);
 static s32 player_apply_tool_target(FarmPlayer *player, s32 phase);
@@ -1538,6 +1541,9 @@ static s32 player_run_action(FarmPlayer *player)
                 game_state.player.currentAction = game_state.player.held[HELD_ITEM].modifier;
             }
             event_trigger_mode_set(4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            player_hand_keep_one(player);
+#endif
         }
         player->stateFlags &= ~(PLAYER_FLAG_BIT14 | PLAYER_FLAG_SHOWING_ITEM | PLAYER_FLAG_CARRY_ITEM);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
@@ -5174,7 +5180,8 @@ s32 player_show_item(FarmStoredItem *item)
 }
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-/* Use one unit of a held stack. Returns 1 when the rest stays in the hand, carried on. */
+/* Use one unit of a held stack. Returns 1 when the rest stays in the hand, carried on. The mode is left
+ * alone: what the unit was used for is still to come. */
 static s32 player_hand_use_one(FarmPlayer *player)
 {
     if (!stored_item_use_one(&player->held[HELD_ITEM]))
@@ -5182,15 +5189,27 @@ static s32 player_hand_use_one(FarmPlayer *player)
         return 0;
     }
     player_refresh_carry_state(player);
-    player_reset_pose();
     return 1;
 }
 
 /* 1 when an item shown to the player would not push a held stack out of the hand. */
-static s32 player_hand_has_room(FarmPlayer *player)
+s32 player_hand_has_room(FarmPlayer *player)
 {
     return player->held[HELD_ITEM].count < 2 ||
            stored_item_table_fits(player->items, player->itemSlots, &player->held[HELD_ITEM]);
+}
+
+/* Offer one unit of a held stack: the rest goes to the rucksack, so that the event finds an empty
+ * hand once that unit is used up, as in the original. */
+static void player_hand_keep_one(FarmPlayer *player)
+{
+    FarmStoredItem *hand = &player->held[HELD_ITEM];
+
+    if (hand->count >= 2 && stored_item_stackable(hand->id) &&
+        stored_item_table_put(player->items, player->itemSlots, hand, hand->count - 1) != 0)
+    {
+        picture_match_carried(hand->id);
+    }
 }
 #endif
 /* Keep carrying: once the last item slot is free, put the carried item away. */
@@ -5466,6 +5485,7 @@ void player_drop_held_item(FarmPlayer *player)
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     if (player_hand_use_one(player))
     {
+        player_reset_pose();
         sound_play(7); /* the next one comes out, as from the rucksack */
         return;
     }
@@ -5673,13 +5693,15 @@ static void thrown_item_update(FarmThrownItem *effect)
         case THROWN_ITEM_EGG_LANDED:
             if (thrown_item_anim.flags & 0x100)
             {
-                thrown_item_retire(effect);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-                /* shortcut: with a full rucksack the egg is lost, as its boiled one would push the rest of the stack out. */
-                if (effect->phase == THROWN_ITEM_EGG_LANDED && player_hand_has_room(&game_state.player))
-#else
-                if (effect->phase == THROWN_ITEM_EGG_LANDED)
+                if (effect->phase == THROWN_ITEM_EGG_LANDED && !player_hand_has_room(&game_state.player))
+                {
+                    thrown_item_return(effect);
+                    return;
+                }
 #endif
+                thrown_item_retire(effect);
+                if (effect->phase == THROWN_ITEM_EGG_LANDED)
                 {
                     pair.id = ITEM_SPA_BOILED_EGG;
                     pair.count = 1;
@@ -5777,6 +5799,9 @@ static s32 thrown_item_settle(FarmThrownItem *item, FarmGroundProbe *probe)
                 if (item->kind == ITEM_GIFT)
                     game_state.player.currentAction = game_state.player.held[HELD_ITEM].modifier;
                 event_trigger_mode_set(4);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                player_hand_keep_one(&game_state.player);
+#endif
                 break;
             default:
                 break;
@@ -5887,12 +5912,16 @@ static s32 thrown_item_land(FarmThrownItem *effect)
     }
     if (item_is_fish(effect->kind) == 1)
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (!player_hand_has_room(&game_state.player))
+        {
+            thrown_item_return(effect);
+            return 1;
+        }
+#endif
         pair.count = 1;
         pair.id = item_fish_print_id(effect->kind);
         thrown_item_retire(effect);
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        if (player_hand_has_room(&game_state.player))
-#endif
         player_show_item(&pair);
         return 1;
     }
@@ -5987,6 +6016,19 @@ static void thrown_item_retire(FarmThrownItem *item)
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* A thrown item leaves the held stack when it is retired. Where its result (a boiled egg, a fish print) would
+ * find no room for the rest of the stack, end the throw without that: it is back in the hand, refused. */
+static void thrown_item_return(FarmThrownItem *item)
+{
+    item->kind = 0;
+    game_state.player.stateFlags &= ~PLAYER_FLAG_ITEM_IN_FLIGHT;
+    player_refresh_carry_state(&game_state.player);
+    player_reset_pose();
+    sound_play(2);
+}
+
+#endif
 /* Set the player's place to the current area, and the dog's too while the player holds
  * ITEM_ADULT_DOG or ITEM_YOUNG_DOG. */
 void player_latch_place(void)

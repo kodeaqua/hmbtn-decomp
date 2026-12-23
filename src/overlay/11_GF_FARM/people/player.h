@@ -260,6 +260,9 @@ enum ReceiveItemState {
 };
 void player_receive_item(FarmPlayer *player, s32 value, s32 state);
 void player_drop_held_item(FarmPlayer *player);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+s32 player_hand_has_room(FarmPlayer *player);
+#endif
 s32 player_can_act(void);
 void thrown_items_reset(void);
 void player_latch_place(void);

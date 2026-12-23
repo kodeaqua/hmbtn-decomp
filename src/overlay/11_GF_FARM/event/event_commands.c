@@ -1163,6 +1163,9 @@ s32 event_cue_issue(s16 id, s16 byTable, s32 queued, s32 unused3)
     capacity = math_int_pow(2, game_state.player.rucksackLevel + 1);
     if (queued == 0)
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        player_hand_put_away(); /* the rest of a stack does not refuse what is given */
+#endif
         if (event_item_can_take(0, 1, 0, 0) == 0)
         {
             return 0;
@@ -5740,6 +5743,12 @@ s32 event_items_take(s16 item, s16 where, s16 which, s32 count)
                 }
                 count--;
             }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            else if (where != 0 && list[i].count >= 2 && stored_item_stackable(item))
+            {
+                found += list[i].count - 1; /* every unit counts, not the stack */
+            }
+#endif
             found++;
         }
     }

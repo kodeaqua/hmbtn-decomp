@@ -152,8 +152,8 @@ static s16 item_anim_tick = 0;
 /* The shipping bin screen (an enhancement): the cabinet's screen with the bin's own 8 x 8 slots in
  * place of the cabinet. They list what was shipped and is not paid for yet, however it got there. It is
  * taken out of the shipment while the screen is open and shipped again when it closes, so until the
- * collector pays it can be taken back. The save keeps nothing but the shipped counts, so the list
- * lasts as long as the game runs. */
+ * collector pays it can be taken back. The save keeps nothing but the shipped counts, so the host keeps
+ * the lists of the last saves in a file of their own (item_bin_remember). */
 #define MSG_STORAGE_BIN_HINT 0x3AC
 static s32 item_bin_mode = 0;
 static FarmStoredItem item_bin_stage[ITEM_STORE_SLOTS];
@@ -186,20 +186,100 @@ static s32 item_bin_send(FarmStoredItem *src, s32 amount) {
     return total;
 }
 
-/* Before the shipment or the basket changes: when it is not the one the list was made for, because it
- * was paid or another game was loaded, the list starts empty. */
-void item_bin_sync(void) {
-    if (memcmp(&item_bin_seen, &game_state.progress.estate.shipment, sizeof(item_bin_seen)) != 0) {
-        memset(item_bin_stage, 0, sizeof(item_bin_stage));
+/* The lists of the last games saved, the newest first. A list belongs to a save when the shipment and the
+ * basket are the same, so an old, copied or deleted save never gets a wrong one. */
+#define ITEM_BIN_FILE_MAGIC 0x314E4942
+#define ITEM_BIN_FILE_SAVES 32
+typedef struct ItemBinSaved {
+    FarmShipment shipment;
+    FarmBasket basket;
+    FarmStoredItem bin[ITEM_STORE_SLOTS];
+    FarmStoredItem basketList[ITEM_BASKET_SLOTS];
+} ItemBinSaved;
+static struct {
+    u32 magic;
+    ItemBinSaved saves[ITEM_BIN_FILE_SAVES];
+} item_bin_file;
+s32 vbtn_bin_lists_load(void *data, s32 size);  /* 1 when the whole file was read */
+s32 vbtn_bin_lists_store(const void *data, s32 size);
+
+/* Read the file. Returns the place of the list that belongs to this game, or -1. */
+static s32 item_bin_find_saved(void) {
+    s32 i;
+
+    if (vbtn_bin_lists_load(&item_bin_file, sizeof(item_bin_file)) != 1 ||
+        item_bin_file.magic != ITEM_BIN_FILE_MAGIC) {
+        memset(&item_bin_file, 0, sizeof(item_bin_file));
+        item_bin_file.magic = ITEM_BIN_FILE_MAGIC;
     }
-    if (memcmp(&item_basket_seen, &game_state.progress.estate.basket, sizeof(item_basket_seen)) != 0) {
-        memset(item_basket_list, 0, sizeof(item_basket_list));
+    for (i = 0; i < ITEM_BIN_FILE_SAVES; i++) {
+        if (memcmp(&item_bin_file.saves[i].shipment, &game_state.progress.estate.shipment, sizeof(FarmShipment)) == 0 &&
+            memcmp(&item_bin_file.saves[i].basket, &game_state.progress.estate.basket, sizeof(FarmBasket)) == 0) {
+            return i;
+        }
     }
+    return -1;
 }
 
 static void item_bin_see(void) {
     memcpy(&item_bin_seen, &game_state.progress.estate.shipment, sizeof(item_bin_seen));
     memcpy(&item_basket_seen, &game_state.progress.estate.basket, sizeof(item_basket_seen));
+}
+
+/* Take over a saved list, without what no list can hold. */
+static void item_bin_recall(FarmStoredItem *table, FarmStoredItem *saved, s32 slots) {
+    s32 i;
+
+    memcpy(table, saved, slots * sizeof(*table));
+    for (i = 0; i < slots; i++) {
+        if (table[i].id < 0 || table[i].id >= ITEM_COUNT || !item_bin_accepts(table[i].id) || table[i].count < 1 ||
+            table[i].count > STORED_ITEM_STACK_MAX) {
+            stored_item_clear(&table[i]);
+        }
+    }
+}
+
+/* Before the shipment or the basket changes: when it is not the one the list was made for, because it was
+ * paid or another game was loaded, the list is the one kept with that game's save, or starts empty. */
+void item_bin_sync(void) {
+    s32 paid = memcmp(&item_bin_seen, &game_state.progress.estate.shipment, sizeof(item_bin_seen)) != 0;
+    s32 emptied = memcmp(&item_basket_seen, &game_state.progress.estate.basket, sizeof(item_basket_seen)) != 0;
+    s32 saved;
+
+    if (!paid && !emptied) {
+        return;
+    }
+    saved = item_bin_find_saved();
+    if (saved >= 0) {
+        item_bin_recall(item_bin_stage, item_bin_file.saves[saved].bin, ITEM_STORE_SLOTS);
+        item_bin_recall(item_basket_list, item_bin_file.saves[saved].basketList, ITEM_BASKET_SLOTS);
+    } else {
+        if (paid) {
+            memset(item_bin_stage, 0, sizeof(item_bin_stage));
+        }
+        if (emptied) {
+            memset(item_basket_list, 0, sizeof(item_basket_list));
+        }
+    }
+    item_bin_see();
+}
+
+/* The game was saved: keep its lists. A save with nothing listed needs no place. */
+void item_bin_remember(void) {
+    ItemBinSaved *newest = &item_bin_file.saves[0];
+    s32 at;
+
+    item_bin_sync();
+    if (item_bin_stage[0].id == 0 && item_basket_list[0].id == 0) {
+        return;
+    }
+    at = item_bin_find_saved();
+    memmove(newest + 1, newest, (at < 0 ? ITEM_BIN_FILE_SAVES - 1 : at) * sizeof(*newest));
+    memcpy(&newest->shipment, &item_bin_seen, sizeof(newest->shipment));
+    memcpy(&newest->basket, &item_basket_seen, sizeof(newest->basket));
+    memcpy(newest->bin, item_bin_stage, sizeof(newest->bin));
+    memcpy(newest->basketList, item_basket_list, sizeof(newest->basketList));
+    vbtn_bin_lists_store(&item_bin_file, sizeof(item_bin_file)); /* without it the items are still paid */
 }
 
 static void item_bin_list(FarmStoredItem *table, s32 slots, s16 id) {
