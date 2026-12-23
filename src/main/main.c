@@ -57,14 +57,6 @@
 #define REGION_BYTES 0x3EE50
 /* The active ordering-table block starts here; each frame index moves it by 0x3000. */
 #define REGION_FRAME_OT_BASE 0x38E50
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-/* The widescreen picture draws more packets than the PS1's work area holds (0x5EDC bytes a frame): the
- * map's text box ran 760 bytes past it, and gs_work_release then waits forever. The work areas are
- * these buffers instead. The render follows a packet link as any address of the game's 16 MB window,
- * and the image lies inside it. */
-#define NATIVE_WORK_SIZE 0xC000
-static u8 native_work[2][NATIVE_WORK_SIZE] __attribute__((aligned(4)));
-#endif
 
 static void main_run_frame(void);
 static void main_draw_ots(void);
@@ -699,13 +691,8 @@ static void main_init_frame_records(void) {
         frame_records[i].ots[3].offset = 0;
         frame_records[i].ots[3].org = 0;
         frame_records[i].ots[3].tag = 0;
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        frame_records[i].workSize = NATIVE_WORK_SIZE;
-        frame_records[i].workBase = native_work[i];
-#else
         frame_records[i].workSize = 0x2EE0;
         frame_records[i].workBase = base + REGION_WORK + i * 0x2EE0;
-#endif
         frame_records[i].primBuffer = base + REGION_PRIM + i * FRAME_PRIM_SIZE;
     }
     frame_buffers_layout();
@@ -768,13 +755,8 @@ static void main_init_frame_records_wide(void) {
         frame_records[i].ots[3].offset = 0;
         frame_records[i].ots[3].org = 0;
         frame_records[i].ots[3].tag = 0;
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        frame_records[i].workSize = NATIVE_WORK_SIZE;
-        frame_records[i].workBase = native_work[i];
-#else
         frame_records[i].workSize = 0x5EDC;
         frame_records[i].workBase = base + REGION_WORK + i * 0x5EDC;
-#endif
         frame_records[i].primBuffer = base + REGION_PRIM + i * FRAME_PRIM_SIZE;
     }
     region = region_base;
