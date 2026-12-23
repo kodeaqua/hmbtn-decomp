@@ -1607,7 +1607,11 @@ static void item_pictures_release_unused(void) {
         }
     }
     for (i = 0; i < 18; i++) {
+#ifdef VBTN_NATIVE
+        id = farm_area.mode.pictureIds[i / PICTURE_SLOTS][i % PICTURE_SLOTS];
+#else
         id = farm_area.mode.pictureIds[0][i];
+#endif
         if (id == 0) {
             continue;
         }
