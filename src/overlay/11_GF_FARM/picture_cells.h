@@ -119,6 +119,11 @@ s32 stored_item_stackable(s16 id);
 s32 stored_item_can_stack(FarmStoredItem *dst, FarmStoredItem *src);
 s32 stored_item_move_count(FarmStoredItem *src, FarmStoredItem *dst, s32 amount);
 s32 stored_item_stack_slot(FarmStoredItem *table, s32 slots, FarmStoredItem *item);
+s32 stored_item_table_fits(FarmStoredItem *table, s32 slots, FarmStoredItem *item);
+s32 stored_item_table_put(FarmStoredItem *table, s32 slots, FarmStoredItem *item, s32 amount);
+s32 stored_item_use_one(FarmStoredItem *item);
+void picture_match_carried(s16 id);
+void player_hand_put_away(void);
 #endif
 /* The picture row an item falls in: ITEM_FLAG_TOOL (tools and seeds), ITEM_FLAG_PICKUP |
  * ITEM_FLAG_BIT8 (pickups), or anything else. */

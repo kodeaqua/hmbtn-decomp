@@ -1683,6 +1683,23 @@ enum TextInsert
     TEXT_INSERT_HELD_CHICKEN = 34, /* the chicken the player holds (ACTOR_FLAG_HELD) */
 };
 
+#ifdef VBTN_NATIVE
+/* A name ends with TEXT_END inside its NAME_LENGTH slots. One that does not (a blank name saved as
+ * zeros) would draw the memory behind it, thousands of glyphs, until a TEXT_END; it reads as empty. */
+static u16 *text_name_source(u16 *name)
+{
+    s32 i;
+
+    for (i = 0; i < NAME_LENGTH; i++)
+    {
+        if (name[i] == TEXT_END)
+        {
+            return name;
+        }
+    }
+    return 0;
+}
+#endif
 /* Resolve a text-insert code (low 12 bits, 10..34) to the object or text it
  * stands for; 0 when there is none. */
 static void *text_insert_source(u16 code)
@@ -1695,19 +1712,39 @@ static void *text_insert_source(u16 code)
     switch (code & TEXT_INSERT_ID_MASK)
     {
     case TEXT_INSERT_PLAYER_NAME:
+#ifdef VBTN_NATIVE
+        result = text_name_source(game_state.player.name);
+#else
         result = game_state.player.name;
+#endif
         break;
     case TEXT_INSERT_HORSE_NAME:
+#ifdef VBTN_NATIVE
+        result = text_name_source(game_state.animals.horse.actor.name);
+#else
         result = game_state.animals.horse.actor.name;
+#endif
         break;
     case TEXT_INSERT_DOG_NAME:
+#ifdef VBTN_NATIVE
+        result = text_name_source(game_state.animals.dog.actor.name);
+#else
         result = game_state.animals.dog.actor.name;
+#endif
         break;
     case TEXT_INSERT_FARM_NAME:
+#ifdef VBTN_NATIVE
+        result = text_name_source(game_state.progress.estate.farmName);
+#else
         result = game_state.progress.estate.farmName;
+#endif
         break;
     case TEXT_INSERT_FAMILY_NAME:
+#ifdef VBTN_NATIVE
+        result = text_name_source(game_state.family.childName);
+#else
         result = game_state.family.childName;
+#endif
         break;
     case TEXT_INSERT_FAMILY_MODE_NAME:
         switch (game_state.family.addressMode)

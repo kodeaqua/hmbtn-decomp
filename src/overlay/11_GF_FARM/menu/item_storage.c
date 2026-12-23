@@ -32,6 +32,11 @@
 #include "text_bank.h"
 #include "texture_pack.h"
 #include "ui_icons.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "estate.h"
+#include "model.h"
+#include "storage_swap.h"
+#endif
 
 /* One marker on the storage screen: its position, then twelve bytes of data. */
 typedef struct FarmMarker {
@@ -143,8 +148,244 @@ static s16 item_anim_frame = 0;
 
 static s16 item_anim_tick = 0;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The shipping bin screen (an enhancement): the cabinet's screen with the bin's own 8 x 8 slots in
+ * place of the cabinet. What is in them is shipped when the screen closes, so until then it can be
+ * taken back; the save keeps nothing but the shipped counts. */
+#define MSG_STORAGE_BIN_HINT 0x3AC
+static s32 item_bin_mode = 0;
+static FarmStoredItem item_bin_stage[ITEM_STORE_SLOTS];
+static u16 item_bin_title[] = {0x0012, 0x0027, 0x0028, 0x002F, 0x002F, 0x0028, 0x002D,
+                               0x0026, 0x0FFD, 0x0001, 0x0028, 0x002D, 0xFFFF};
+
+/* 1 for an item the bin takes: not a tool, and with a price. */
+static s32 item_bin_accepts(s16 id) {
+    return id != 0 && item_category(id) != ITEM_CATEGORY_TOOL && game_state.itemInfo[id].sellPrice != 0;
+}
+
+/* Put up to `amount` of `src` in the bin's list. Returns how many went, 0 when refused. */
+static s32 item_bin_send(FarmStoredItem *src, s32 amount) {
+    s16 id = src->id;
+    s32 total;
+
+    if (!item_bin_accepts(id)) {
+        return 0;
+    }
+    total = stored_item_table_put(item_bin_stage, ITEM_STORE_SLOTS, src, amount);
+    if (total != 0) {
+        picture_match_carried(id);
+        sound_play(0x13);
+    }
+    return total;
+}
+
+/* Ship what the bin's list holds, unit by unit as a thrown item is, and empty it. */
+static void item_bin_ship(void) {
+    s32 i;
+    s32 n;
+
+    for (i = 0; i < ITEM_STORE_SLOTS; i++) {
+        for (n = 0; item_bin_stage[i].id != 0 && n < item_bin_stage[i].count; n++) {
+            estate_shipment_add(item_bin_stage[i].id);
+            event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
+        }
+        stored_item_clear(&item_bin_stage[i]);
+    }
+}
+
+/* Move up to `amount` of a stack onto an empty cell or its own kind, where the cell takes the item.
+ * Returns how many moved. */
+static s32 item_stack_move(FarmStoredItem *from, FarmStoredItem *to, s32 to_col, s32 amount) {
+    s16 id = from->id;
+    s32 moved;
+
+    if (from == to || !stored_item_stackable(id) || (to->id != 0 && !stored_item_can_stack(to, from))) {
+        return 0;
+    }
+    if (item_slot_category(to_col) == ITEM_SLOT_GRID && item_bin_mode) {
+        if (!item_bin_accepts(id)) {
+            return 0;
+        }
+    } else if (item_slot_category(to_col) != ITEM_SLOT_HELD &&
+               (item_class_word_negative(id) == 0 || (item_slot_category(to_col) == ITEM_SLOT_GRID &&
+                                                       item_result_state != item_class_index(id)))) {
+        return 0;
+    }
+    moved = stored_item_move_count(from, to, amount);
+    picture_match_carried(id);
+    return moved;
+}
+
+/* A drop on the bin screen, of the whole stack or one unit when `single`: from the rucksack anywhere
+ * on the bin's list ships it, from the list onto a rucksack cell or the hand takes it back. */
+static s32 item_bin_move(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
+    FarmStoredItem *from = item_row_at(from_col, from_row);
+    FarmStoredItem *to = item_row_at(to_col, to_row);
+    s32 amount = single ? 1 : STORED_ITEM_STACK_MAX;
+
+    if (item_slot_category(from_col) != ITEM_SLOT_GRID) {
+        if (item_slot_category(to_col) == ITEM_SLOT_GRID) {
+            return item_bin_send(from, amount) != 0;
+        }
+        if (!single) {
+            return item_merge_dispatch(from_col, to_col, from_row, to_row);
+        }
+    }
+    return item_stack_move(from, to, to_col, amount) != 0;
+}
+
+/* The same, and the player pulls out what the hand took when the screen closes. */
+static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
+    FarmStoredItem before = game_state.player.held[HELD_ITEM];
+    s32 moved = item_bin_move(from_col, to_col, from_row, to_row, single);
+
+    storage_swap_note_hand(&before);
+    return moved;
+}
+
+/* One unit of the bin's list back into the rucksack. */
+static s32 item_bin_take_one(FarmStoredItem *from) {
+    s16 id = from->id;
+
+    if (id == 0 || stored_item_table_put(game_state.player.items,
+                                         2 << player_bag_level(game_state.player.rucksackLevel), from, 1) == 0) {
+        return 0;
+    }
+    picture_match_carried(id);
+    return 1;
+}
+
+#define BIN_NEAR 600            /* how far from the shipping area its marker shows, under three steps */
+#define GROUND_FLAG_SHIPPING 0x80
+
+/* An upright box over the ground: its edges on x and z, and its top (y grows downwards). */
+typedef struct GroundBox {
+    s32 min_x;
+    s32 max_x;
+    s32 min_z;
+    s32 max_z;
+    s32 top;
+} GroundBox;
+
+/* The box of the ground primitive at `prim`. Returns its size in bytes, 0 for one of no ground kind. */
+static s32 ground_prim_box(u8 *prim, SVECTOR *vertices, GroundBox *box) {
+    /* The kinds ground.c walks: the size, the offset of the vertex indices and their number. */
+    static const struct { u16 code; u8 size; u8 first; u8 corners; } kinds[] = {
+        {TMD_PRIM_F3_RAW, 0x10, 0x08, 3}, {TMD_PRIM_G3_RAW, 0x18, 0x10, 3},
+        {TMD_PRIM_FT3_RAW, 0x1C, 0x14, 3}, {TMD_PRIM_GT3_RAW, 0x24, 0x1C, 3},
+        {TMD_PRIM_F4_RAW, 0x10, 0x08, 4}, {TMD_PRIM_G4_RAW, 0x1C, 0x14, 4},
+        {TMD_PRIM_FT4_RAW, 0x20, 0x18, 4}, {TMD_PRIM_GT4_RAW, 0x2C, 0x24, 4},
+    };
+    u32 code = (*(u32 *)prim & TMD_PRIM_CODE_MASK) >> 16;
+    u32 k;
+    s32 i;
+
+    for (k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++) {
+        if (kinds[k].code == code) {
+            for (i = 0; i < kinds[k].corners; i++) {
+                SVECTOR *v = &vertices[*(u16 *)(prim + kinds[k].first + i * 2)];
+
+                if (i == 0 || v->vx < box->min_x) box->min_x = v->vx;
+                if (i == 0 || v->vx > box->max_x) box->max_x = v->vx;
+                if (i == 0 || v->vz < box->min_z) box->min_z = v->vz;
+                if (i == 0 || v->vz > box->max_z) box->max_z = v->vz;
+                if (i == 0 || v->vy < box->top) box->top = v->vy;
+            }
+            return kinds[k].size;
+        }
+    }
+    return 0;
+}
+
+/* The gap between two boxes on the axis where it is widest, 0 when they touch. */
+static s32 ground_box_gap(GroundBox *a, GroundBox *b) {
+    s32 gap = 0;
+
+    if (a->min_x - b->max_x > gap) gap = a->min_x - b->max_x;
+    if (b->min_x - a->max_x > gap) gap = b->min_x - a->max_x;
+    if (a->min_z - b->max_z > gap) gap = a->min_z - b->max_z;
+    if (b->min_z - a->max_z > gap) gap = b->min_z - a->max_z;
+    return gap;
+}
+
+/* Find the shipping area near `from`: the ground primitives flagged as shipping that touch each
+ * other. Sets `spot` to the middle of its top and returns 1, or returns 0 when none is near. */
+s32 item_bin_spot(TmdHeader *ground, VECTOR *from, VECTOR *spot) {
+    GroundBox area = {from->vx, from->vx, from->vz, from->vz, 0};
+    GroundBox best = area;
+    s32 reach = BIN_NEAR;
+    s32 found = 0;
+    s32 grown = 1;
+
+    /* The first walk finds the nearest primitive, the next ones add its neighbours until none is left. */
+    while (ground != 0 && grown) {
+        s32 i;
+
+        grown = 0;
+        for (i = 0; i < ground->n_obj; i++) {
+            TmdObject *object = &ground->objects[i];
+            u8 *prim = (u8 *)ground->objects + object->primitive_top;
+            u32 n;
+
+            for (n = 0; object->scale != 0 && n < object->n_primitive; n++) {
+                GroundBox box;
+                s32 size = ground_prim_box(prim, (SVECTOR *)((u8 *)ground->objects + object->vert_top), &box);
+                s32 gap;
+
+                if (size == 0) {
+                    break;
+                }
+                if (*(u32 *)prim & GROUND_FLAG_SHIPPING) {
+                    gap = ground_box_gap(&area, &box);
+                    if (!found && gap <= reach) {
+                        reach = gap - 1;
+                        best = box;
+                        grown = 1;
+                    } else if (found && gap == 0 &&
+                               (box.min_x < area.min_x || box.max_x > area.max_x || box.min_z < area.min_z ||
+                                box.max_z > area.max_z || box.top < area.top)) {
+                        if (box.min_x < area.min_x) area.min_x = box.min_x;
+                        if (box.max_x > area.max_x) area.max_x = box.max_x;
+                        if (box.min_z < area.min_z) area.min_z = box.min_z;
+                        if (box.max_z > area.max_z) area.max_z = box.max_z;
+                        if (box.top < area.top) area.top = box.top;
+                        grown = 1;
+                    }
+                }
+                prim += size;
+            }
+        }
+        if (!found && grown) {
+            area = best;
+            found = 1;
+        }
+    }
+    spot->vx = (area.min_x + area.max_x) / 2;
+    spot->vy = area.top;
+    spot->vz = (area.min_z + area.max_z) / 2;
+    return found;
+}
+
+static void item_result_reset(void);
+
+/* Open the shipping bin screen the way the cabinet's opens. */
+void item_result_begin_bin(void) {
+    item_result_reset();
+    memset(item_bin_stage, 0, sizeof(item_bin_stage));
+    item_bin_mode = 1;
+    game_state.globalFlags |= GLOBAL_FLAG_TRANSITION_BEGIN;
+    sound_play(SOUND_MENU_OPEN_CLOSE);
+    item_result_state = ITEM_RESULT_LOAD_CABINET;
+    menu_set_sound_enabled(0);
+    text_set_input(0);
+    menu_request_open(3, MSG_STORAGE_BIN_HINT);
+}
+#endif
 /* Back to idle: the cursor at the first cell, nothing held, no pictures loaded. */
 static void item_result_reset(void) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    item_bin_mode = 0;
+#endif
     item_result_state = ITEM_RESULT_IDLE;
     item_cursor_x = 0;
     item_drop_x = 0;
@@ -238,6 +479,9 @@ void item_result_step(void) {
     } else if (item_result_state == ITEM_RESULT_CLOSING) {
         if (menu_get_phase() == TEXT_WINDOW_CLOSED) {
             menu_reset();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            item_bin_ship();
+#endif
             item_result_state = ITEM_RESULT_IDLE;
             farm_unpause();
             game_state.globalFlags |= GLOBAL_FLAG_TRANSITION_END;
@@ -514,7 +758,11 @@ static s32 item_pictures_load(s16 first, s16 group) {
     } else {
         mode = 0;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    count = item_bin_mode ? 0 : item_list_sizes[mode];
+#else
     count = item_list_sizes[mode];
+#endif
     for (i = 0; i < count; i++) {
         switch (mode) {
         case ITEM_LIST_TOOLBOX:
@@ -662,6 +910,12 @@ static void item_result_draw(void) {
         rows = game_state.progress.estate.cabinetItems;
         header = &game_state.player.held[HELD_ITEM];
         entries = game_state.player.items;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (item_bin_mode) {
+            rows = item_bin_stage;
+            message = MSG_STORAGE_BIN_HINT;
+        }
+#endif
     } else {
         return;
     }
@@ -669,7 +923,12 @@ static void item_result_draw(void) {
     text = &panel[26];
     source = &panel[25];
     list = &panel[23];
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    item_status_draw(text, source, TEXT_AT_OFFSET(text_bank_starts.messages + first),
+                     item_bin_mode ? item_bin_title : TEXT_AT_OFFSET(text_bank_starts.messages + second));
+#else
     item_status_draw(text, source, TEXT_AT_OFFSET(text_bank_starts.messages + first), TEXT_AT_OFFSET(text_bank_starts.messages + second));
+#endif
     item_draw_status_numbers(source, ITEM_STORE_SLOTS);
 #ifdef VBTN_NATIVE
     if ((u16)item_cursor_x >= sizeof(item_markers) / sizeof(item_markers[0]))
@@ -730,6 +989,25 @@ static s32 item_select_input(void) {
         item_held_x = idle;
         return 0;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (item_bin_mode && (flags & PAD_SQUARE)) {
+        /* One unit: from the picked cell, or straight across from the cell under the cursor. */
+        if (item_held_x == idle) {
+            FarmStoredItem *cell = item_row_at(item_cursor_x, item_cursor_y);
+
+            result = item_slot_category(item_cursor_x) == ITEM_SLOT_GRID ? item_bin_take_one(cell)
+                                                                         : item_bin_send(cell, 1) != 0;
+        } else {
+            result = item_bin_drop(item_held_x, item_cursor_x, item_held_y, item_cursor_y, 1);
+            if (item_row_at(item_held_x, item_held_y)->id == 0) {
+                item_held_x = ITEM_NOT_HELD;
+            }
+        }
+        item_pictures_release_unused();
+        sound_play(result ? SOUND_MENU_CONFIRM : SOUND_MENU_REFUSE);
+        return result;
+    }
+#endif
     if (flags & PAD_CROSS) {
         held = item_held_x;
         if (held == idle) {
@@ -742,7 +1020,15 @@ static s32 item_select_input(void) {
                 item_cursor_x = 0;
             }
             item_pictures_release_unused();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            if (item_bin_mode) {
+                result = item_bin_drop(item_held_x, item_cursor_x, item_held_y, item_cursor_y, 0);
+            } else {
+                result = item_merge_dispatch(item_held_x, item_cursor_x, item_held_y, item_cursor_y);
+            }
+#else
             result = item_merge_dispatch(item_held_x, item_cursor_x, item_held_y, item_cursor_y);
+#endif
             item_pictures_release_unused();
             item_cursor_x = item_drop_x;
             if (result == 1) {
@@ -764,6 +1050,12 @@ static s32 item_select_input(void) {
                 item_list_compact(game_state.progress.estate.iceboxItems, ITEM_STORE_SLOTS);
                 break;
             case ITEM_RESULT_LIST_CABINET:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                if (item_bin_mode) {
+                    item_list_compact(item_bin_stage, ITEM_STORE_SLOTS);
+                    break;
+                }
+#endif
                 item_list_compact(game_state.progress.estate.cabinetItems, ITEM_STORE_SLOTS);
                 break;
             default:
@@ -785,6 +1077,11 @@ static s32 item_merge_dispatch(s32 first_col, s32 second_col, s32 first_row, s32
         first = item_row_at(first_col, first_row);
         second = item_row_at(second_col, second_row);
         if (first->id == 0 && second->id == 0) return 1;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* Stacks move whole, and join their own kind, in every cell that takes the item. */
+        if (first->id == 0 ? item_stack_move(second, first, first_col, STORED_ITEM_STACK_MAX)
+                           : item_stack_move(first, second, second_col, STORED_ITEM_STACK_MAX)) return 1;
+#endif
         if (second->id == 0) return item_merge_resolve(first, first_col, second, second_col);
         if (first->id == 0) return item_merge_resolve(second, second_col, first, first_col);
         if (first->id != second->id)
@@ -882,7 +1179,11 @@ static s32 item_merge_pair(FarmStoredItem *first, s32 first_arg, FarmStoredItem 
         }
         /* fall through */
     case ITEM_SLOT_HELD:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (0) {
+#else
         if (item_category(first->id) == ITEM_CATEGORY_CROP && first->count >= 2) {
+#endif
             return 0;
         }
         break;
@@ -907,7 +1208,11 @@ static s32 item_merge_pair(FarmStoredItem *first, s32 first_arg, FarmStoredItem 
         }
         /* fall through */
     case ITEM_SLOT_HELD:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (0) {
+#else
         if (item_category(second->id) == ITEM_CATEGORY_CROP && second->count >= 2) {
+#endif
             return 0;
         }
         item_merge_categories(first, first_arg, second, second_arg, 1);
@@ -1007,6 +1312,9 @@ static FarmStoredItem *item_row_at(s32 col, s32 row) {
     state = item_result_state;
     if (state == ITEM_RESULT_LIST_TOOLBOX) return &game_state.progress.estate.toolboxItems[index];
     if (state == ITEM_RESULT_LIST_ICEBOX) return &game_state.progress.estate.iceboxItems[index];
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (item_bin_mode) return &item_bin_stage[index];
+#endif
     return &game_state.progress.estate.cabinetItems[index];
 }
 
@@ -1151,7 +1459,11 @@ static void item_marker_draw(u_long *ot, s32 index, FarmStoredItem *item) {
                       item_markers[index].y, item->count);
         break;
     case ITEM_CATEGORY_CROP:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (item_slot_category(index) == ITEM_SLOT_GRID || item->count >= 2) {
+#else
         if (item_slot_category(index) == ITEM_SLOT_GRID) {
+#endif
             item_anim_draw(&current_frame->otTags[0][22], item_markers[index].x,
                           item_markers[index].y, item->count);
         }
@@ -1448,7 +1760,11 @@ static void item_pictures_release_unused(void) {
         }
     }
     for (i = 0; i < 18; i++) {
+#ifdef VBTN_NATIVE
+        id = farm_area.mode.pictureIds[i / PICTURE_SLOTS][i % PICTURE_SLOTS];
+#else
         id = farm_area.mode.pictureIds[0][i];
+#endif
         if (id == 0) {
             continue;
         }
