@@ -4755,6 +4755,29 @@ static s16 player_probe_target(FarmPlayer *player, VECTOR *pos, s32 kind_arg)
         mask &= ~0x80;
     }
     result = farm_callback_capped(&probe, player->place, 1000, 1000, &target, &found, 0, mask) * 2;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* A crop stays the target but does not stop the player; whoever stands on it does. */
+    s32 crop = target != 0 && (found & OCCUPANT_TILE) != 0 &&
+               game_state.itemInfo[((FarmFieldTile *)target)->value].crop != CROP_NONE;
+    if (crop)
+    {
+        void *occupant = 0;
+        s32 occupant_flags = 0;
+
+        farm_callback_capped(&probe, player->place, 1000, 1000, &occupant, &occupant_flags, 0,
+                             mask & ~OCCUPANT_TILE);
+        if (occupant != 0)
+        {
+            target = occupant;
+            found = occupant_flags;
+            crop = 0;
+        }
+        else
+        {
+            result = 0;
+        }
+    }
+#endif
     farmTargetFlags = 0;
     farmTarget = 0;
     if (kind != ITEM_NOTHING && kind != ITEM_FISHING_ROD)
@@ -4844,7 +4867,11 @@ static s16 player_probe_target(FarmPlayer *player, VECTOR *pos, s32 kind_arg)
         }
         latch_tool(found, target);
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (!crop && (found & 0x4000))
+#else
     if (found & 0x4000)
+#endif
     {
         result = 4;
         if (kind == ITEM_FISHING_ROD)
