@@ -224,7 +224,15 @@ void horse_load_sprite(void) {
 
     object = &game_state.animals.horse;
     object->actor.flags |= ACTOR_FLAG_BIT27;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* Outside the farm, it is with the player who rides in or stands where it was left. */
+    s32 riding = (game_state.player.stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_RIDING_COW)) == PLAYER_FLAG_RIDING;
+
+    if (farm_area.mode.place.location != PLACE_3 && farm_area.mode.place.location != PLACE_FARM && !riding &&
+        farm_area.mode.place.location != object->actor.place.location) {
+#else
     if (farm_area.mode.place.location != PLACE_3 && farm_area.mode.place.location != PLACE_FARM) {
+#endif
         object->actor.sprite.source = 0;
         return;
     }
@@ -250,6 +258,16 @@ void horse_load_sprite(void) {
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void horse_place_in_stable(FarmActor *horse) {
+    horse->place.location = PLACE_3;
+    horse->place.value = 0;
+    horse->position.vx = HORSE_START_X;
+    horse->position.vy = 0;
+    horse->position.vz = HORSE_START_Z;
+}
+
+#endif
 static s32 horse_init(FarmPet *obj, s32 value) {
     if (obj->actor.kind != ITEM_NOTHING) {
         return -1;
@@ -336,6 +354,12 @@ static s32 horse_pick_state(FarmActor *object) {
     } else {
         state = 2;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    /* Left outside the farm, it waits: it roams only at home. */
+    if (state == 0x12 && object->place.location != PLACE_FARM && object->place.location != PLACE_3) {
+        state = 1;
+    }
+#endif
     if (state != object->taskNo) {
         horse_set_state(object, state);
     }

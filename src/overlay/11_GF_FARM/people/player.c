@@ -5758,8 +5758,46 @@ void player_latch_place(void)
     {
         game_state.animals.dog.actor.place = player->place;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    FarmActor *horse = &game_state.animals.horse.actor;
+
+    if ((player->stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_RIDING_COW)) == PLAYER_FLAG_RIDING)
+    {
+        horse->place.location = player->place.location;
+    }
+    else if (horse->kind != ITEM_NOTHING && horse->place.location != PLACE_FARM && horse->place.location != PLACE_3 &&
+             (player->place.location == PLACE_FARM || player->place.location == PLACE_2))
+    {
+        /* Left outside, it is back in the stable once the player is home, before any save. */
+        horse_place_in_stable(horse);
+    }
+#endif
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* An event away from the farm takes the player off the horse, which steps aside. */
+void player_leave_horse(void)
+{
+    FarmPlayer *player = &game_state.player;
+    VECTOR position = player->position;
+    u16 facing = player->facing38;
+
+    if ((player->stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_RIDING_COW)) != PLAYER_FLAG_RIDING ||
+        player->place.location == PLACE_FARM || player->place.location == PLACE_3)
+    {
+        return;
+    }
+    player_calc_first_valid(player);
+    farm_horse_place(&game_state.animals.horse, &player->place.value, &player->position);
+    game_state.animals.horse.actor.flags &= ~ACTOR_FLAG_JUMPING;
+    player->position = position;
+    player->facing38 = facing;
+    player->stateFlags &= ~PLAYER_FLAG_RIDING;
+    player_reset_trail(player);
+    player_reset_pose();
+}
+
+#endif
 /* Morning reset of the player: clear the day's state, restore stamina and fatigue
  * (by how long the player slept, or by the bedtime when the collapsed flag is set),
  * note the wake time, advance the tiredness counter by the hours past 8 (capped at 15)
@@ -6296,6 +6334,16 @@ static s32 player_update_condition_flags(FarmPlayer *player, s32 quiet)
     return 0;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Whether the horse can be ridden through `zone`: the open ways between the outdoor areas, but
+ * no door and no mine. The beach's own art fills the place of the horse's in video memory. */
+static s32 horse_may_exit(const FarmZone *zone)
+{
+    return zone->flags == 0 && zone->event == ZONE_EVENT_NONE && zone->id < HOUSE_SCENE_BASE &&
+           zone->id / 4 != BEACH_SCENE_BASE / 4;
+}
+
+#endif
 /* Check the zone under `player` for an action event and start it. Returns 0
  * when nothing may happen, 1 when an event started, 2 to fall through to the
  * ordinary action. */
@@ -6353,6 +6401,12 @@ s32 player_zone_action(FarmPlayer *player)
         {
             mode = 2;
         }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (!(player->stateFlags & (PLAYER_FLAG_RIDING_COW | PLAYER_FLAG_NO_INPUT)) && horse_may_exit(zone))
+        {
+            mode = 2;
+        }
+#endif
     }
     if (mode != 0)
     {

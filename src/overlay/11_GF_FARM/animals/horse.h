@@ -20,6 +20,10 @@ s32 horse_dispatch_tick(FarmActor *object);
 s32 horse_set_state(FarmActor *object, s32 state);
 void horse_clear_record(FarmPet *dst);
 void horse_load_sprite(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void horse_place_in_stable(FarmActor *horse);
+void player_leave_horse(void); /* in player.c */
+#endif
 s32 horse_idle_cue(FarmActor *self);
 s32 horse_cue_2(FarmActor *self);
 s32 horse_cue_1(FarmActor *self);
