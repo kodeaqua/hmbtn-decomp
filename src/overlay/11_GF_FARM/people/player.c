@@ -166,7 +166,11 @@ typedef struct
     u16 item;
     u8 pad02[0x22 - 0x02];
     u16 facing;
+#ifdef VBTN_NATIVE
+    u8 pad24[__builtin_offsetof(FarmHelper, number) - 0x24]; /* the sprite before it holds pointers */
+#else
     u8 pad24[0xAC - 0x24];
+#endif
     u16 talkVillager;
 } FarmObjectRecord;
 
@@ -1423,6 +1427,7 @@ static s32 player_run_action(FarmPlayer *player)
             if (player->held[HELD_ITEM].id != 0)
             {
                 player_refresh_carry_state(player);
+                sound_play(7);
             }
 #endif
             player_reset_pose();
@@ -1740,6 +1745,12 @@ static s32 player_run_action(FarmPlayer *player)
     case PLAYER_MODE_SHOW_ITEM_2:
         player->stateFlags &= ~PLAYER_FLAG_BIT14;
         player_entry_refresh(player);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (player->mode == PLAYER_MODE_SHOW_ITEM && player->held[HELD_ITEM].id != 0)
+        {
+            sound_play(7);
+        }
+#endif
         player_refresh_carry_state(player);
         player_reset_pose();
         break;
@@ -3367,6 +3378,12 @@ static s32 player_handle_pickup(FarmPlayer *player, s32 buttons)
         {
             if (player_use_held_item(0))
                 return 1;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            if (player->held[HELD_ITEM].id != ITEM_BASKET && player_near_shipping(player))
+            {
+                sound_play(2); /* the bin does not take it; the basket goes in with square */
+            }
+#endif
         }
     }
     return 0;
@@ -5232,6 +5249,7 @@ void player_drop_held_item(FarmPlayer *player)
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     if (player_hand_use_one(player))
     {
+        sound_play(7); /* the next one comes out, as from the rucksack */
         return;
     }
 #endif
@@ -5700,6 +5718,12 @@ static s32 thrown_item_land(FarmThrownItem *effect)
         dog_set_phase(&game_state.animals.dog, DOG_PHASE_FETCH);
         return 1;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (farm_status_upper_bits() != 0)
+    {
+        sound_play(2); /* thrown at the shipping area, and worth nothing there */
+    }
+#endif
     target = thrown_item_resolve_target(effect);
     if (target == 2)
     {
@@ -6223,8 +6247,35 @@ static void player_autowalk_input(FarmPlayer *player)
     {
         farm_buttons_pressed = 0;
         farm_buttons_held = facing_buttons[player->facingIndex];
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (farm_area.mode.eventMode == FARM_MODE_ZONE_WALK)
+        {
+            farm_buttons_held = 0; /* player_enter_door: still until the door is open */
+        }
+#endif
     }
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The steps the original takes back from a door, and the one its countdown adds. */
+#define DOOR_STEP_BACK_FRAMES 11
+
+/* The original steps back from an opening door and then returns to it, as player_walk_start walks
+ * against the way the player faces. Here the player waits at the door, as the villagers do, and then
+ * walks on, as far as the original ended up. Returns 1 once the walk through has started. */
+s32 player_enter_door(s16 event, s32 frames)
+{
+    FarmPlayer *player = &game_state.player;
+
+    if ((player->stateFlags & PLAYER_FLAG_AUTO_WALK) && door_entry_for_event(event) == FARM_ZONE_OPENING)
+    {
+        return 0;
+    }
+    player->stateFlags &= ~(PLAYER_FLAG_NO_INPUT | PLAYER_FLAG_AUTO_WALK);
+    player_walk_start(frames - DOOR_STEP_BACK_FRAMES);
+    player->facingIndex ^= 2;
+    return 1;
+}
+#endif
 
 /* Update the stamina and fatigue condition flags. Each band is latched when first
  * entered, and the last band entered picks the reaction animation. Stamina bands:
@@ -6477,7 +6528,11 @@ s32 player_zone_action(FarmPlayer *player)
         {
             pad_vibration_start(0, 2);
             farm_area.mode.eventMode = FARM_MODE_ZONE_WALK;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            player_walk_start(60); /* player_enter_door ends it when the door is open */
+#else
             player_walk_start(10);
+#endif
             player_reset_pose();
             if (current_zone->id == 0xFFFE)
             {

@@ -88,6 +88,15 @@ static void farm_event_step(void) {
         section_load_pending = 0;
         break;
     case FARM_MODE_ZONE_WALK:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        extern s32 player_enter_door(s16 event, s32 frames);
+        if ((game_state.player.stateFlags & PLAYER_FLAG_SCRIPTED) == 0) {
+            if (player_enter_door(current_zone->event, current_zone->id != ZONE_ID_NO_RESET ? 20 : 27)) {
+                farm_area.mode.eventMode = FARM_MODE_ZONE_WALK_WAIT;
+            }
+            break;
+        }
+#endif
         if ((game_state.player.stateFlags & PLAYER_FLAG_AUTO_WALK) == 0) {
             farm_area.mode.eventMode = FARM_MODE_ZONE_WALK_WAIT;
             if (current_zone->id != ZONE_ID_NO_RESET) {

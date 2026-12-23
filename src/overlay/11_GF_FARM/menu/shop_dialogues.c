@@ -1352,9 +1352,13 @@ static s16 shop_plot_find_marked(void) {
 /* 1 when the marked plot (shop_plot_find_marked) has its 0x40 status bit, else 0. */
 static s32 shop_plot_check_marked(void) {
     s32 i = shop_plot_find_marked();
+#ifdef VBTN_NATIVE
+    if (game_state.animals.chickens[i].actor.flags & 0x40) return 1;
+#else
     u8 *base = (u8 *)&game_state;
     FarmPlotStatus *records = (FarmPlotStatus *)(base + 0x7AE8);
     if (records[i].value & 0x40) return 1;
+#endif
     return 0;
 }
 

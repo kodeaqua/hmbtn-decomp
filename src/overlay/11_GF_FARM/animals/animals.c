@@ -55,7 +55,11 @@ typedef struct FarmActionSlot {
     s32 flags;
     u8 pad38[0x48 - 0x38];
     VECTOR payload48;
+#ifdef VBTN_NATIVE
+    u8 pad58[__builtin_offsetof(FarmActor, cue) - 0x58]; /* the sprite before it holds pointers */
+#else
     u8 pad58[0xA8 - 0x58];
+#endif
     ItemCue cue;
 } FarmActionSlot;
 
