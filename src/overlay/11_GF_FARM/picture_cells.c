@@ -1133,5 +1133,83 @@ s32 stored_item_stack_slot(FarmStoredItem *table, s32 slots, FarmStoredItem *ite
     }
     return -1;
 }
+
+/* 1 when the first `slots` of `table` have room for all of `item`. */
+s32 stored_item_table_fits(FarmStoredItem *table, s32 slots, FarmStoredItem *item) {
+    s32 i;
+
+    for (i = 0; i < slots; i++) {
+        if (table[i].id == 0) {
+            return 1;
+        }
+    }
+    return stored_item_stack_slot(table, slots, item) >= 0;
+}
+
+/* Put up to `amount` of `item` in the first `slots` of `table`: its stacks first, then the empty
+ * slots. Returns how many went. */
+s32 stored_item_table_put(FarmStoredItem *table, s32 slots, FarmStoredItem *item, s32 amount) {
+    s32 total = 0;
+    s32 empty;
+    s32 i;
+
+    for (empty = 0; empty < 2; empty++) {
+        for (i = 0; i < slots && item->id != 0 && total < amount; i++) {
+            if (empty ? table[i].id == 0 : stored_item_can_stack(&table[i], item)) {
+                total += stored_item_move_count(item, &table[i], amount - total);
+            }
+        }
+    }
+    return total;
+}
+
+/* Take one unit off a stack. Returns 1 when units are left, 0 when it was the last one, which the
+ * caller then clears as the game does. */
+s32 stored_item_use_one(FarmStoredItem *item) {
+    if (item->id == 0 || item->count < 2 || !stored_item_stackable(item->id)) {
+        return 0;
+    }
+    item->count--;
+    return 1;
+}
+
+/* The game keeps one loaded picture for each record the player carries and frees one when a record
+ * is used up. A stack that is split or merged changes the number of records, so load or free
+ * pictures of `id` until there is one for each again. */
+void picture_match_carried(s16 id) {
+    FarmPlayer *player = &game_state.player;
+    s32 row = item_picture_row(id) == PICTURE_ROW_TOOL ? PICTURE_ROW_TOOL : PICTURE_ROW_PICKUP;
+    s32 wanted = 0;
+    s32 i;
+
+    if (id == 0) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        wanted += player->held[i].id == id;
+    }
+    for (i = 0; i < PLAYER_BAG_SLOTS; i++) {
+        wanted += (player->items[i].id == id) + (player->tools[i].id == id);
+    }
+    for (i = 0; i < PICTURE_SLOTS; i++) {
+        wanted -= farm_area.mode.pictureIds[row][i] == id;
+    }
+    for (; wanted < 0; wanted++) {
+        picture_release_item(id);
+    }
+    for (; wanted > 0 && picture_load_to_vram(id) != 0; wanted--) {
+    }
+}
+
+/* Move a held stack to the rucksack, for another item that is about to take the hand. */
+void player_hand_put_away(void) {
+    FarmPlayer *player = &game_state.player;
+    s16 id = player->held[HELD_ITEM].id;
+
+    if (id != 0 && stored_item_stackable(id) &&
+        stored_item_table_put(player->items, player->itemSlots, &player->held[HELD_ITEM], STORED_ITEM_STACK_MAX) != 0) {
+        picture_match_carried(id);
+    }
+}
 #endif
 

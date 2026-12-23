@@ -5696,8 +5696,8 @@ s32 event_items_take(s16 item, s16 where, s16 which, s32 count)
             if (count != 0)
             {
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-                /* A stack in the rucksack gives up its units one by one; only the last one clears the slot. */
-                if (kind == EVENT_STORE_RUCKSACK && where != 0 && list[i].count >= 2 &&
+                /* A carried stack gives up its units one by one; only the last one clears the slot. */
+                if ((kind == EVENT_STORE_RUCKSACK || kind == EVENT_STORE_HELD) && where != 0 && list[i].count >= 2 &&
                     stored_item_stackable(item))
                 {
                     s32 take = list[i].count - 1 < count ? list[i].count - 1 : count;

@@ -1795,6 +1795,9 @@ static void cooking_hold_result(u16 value, s16 modifier)
     s16 y = modifier;
     s32 flags;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    player_hand_put_away();
+#endif
     picture_load_to_vram((s16)x);
     game_state.player.held[HELD_ITEM].id = x;
     game_state.player.held[HELD_ITEM].modifier = y;

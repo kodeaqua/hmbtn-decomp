@@ -235,6 +235,10 @@ static s32 player_tool_animation(s16 tool);
 static s16 player_tool_kind(s16 arg);
 static s16 player_probe_target(FarmPlayer *player, VECTOR *pos, s32 kind_arg);
 static void player_carry_tick(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static s32 player_hand_use_one(FarmPlayer *player);
+static s32 player_hand_has_room(FarmPlayer *player);
+#endif
 static void player_set_facing(s16 facing);
 static void thrown_item_clear(FarmThrownItem *item);
 static FarmThrownItem *thrown_item_spawn(VECTOR *pos, FarmStoredItem *item, s16 dir);
@@ -1423,6 +1427,12 @@ static s32 player_run_action(FarmPlayer *player)
             player->stateFlags &= ~(PLAYER_FLAG_BIT14 | PLAYER_FLAG_SHOWING_ITEM | PLAYER_FLAG_CARRY_ITEM);
             item_run_use(&player->held[HELD_ITEM]);
             stored_item_release(&player->held[HELD_ITEM].id);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            if (player->held[HELD_ITEM].id != 0)
+            {
+                player_refresh_carry_state(player);
+            }
+#endif
             player_reset_pose();
             return 0;
         case PLAYER_MODE_SHIP_BASKET:
@@ -1530,8 +1540,16 @@ static s32 player_run_action(FarmPlayer *player)
             event_trigger_mode_set(4);
         }
         player->stateFlags &= ~(PLAYER_FLAG_BIT14 | PLAYER_FLAG_SHOWING_ITEM | PLAYER_FLAG_CARRY_ITEM);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (!player_hand_use_one(player))
+        {
+            picture_release_item(player->held[HELD_ITEM].id);
+            stored_item_clear(&player->held[HELD_ITEM]);
+        }
+#else
         picture_release_item(player->held[HELD_ITEM].id);
         stored_item_clear(&player->held[HELD_ITEM]);
+#endif
         if (player->mode == PLAYER_MODE_DELIVER_LUMBER)
         {
             event_flag_set(EVENT_FLAG_45, 1);
@@ -1679,10 +1697,13 @@ static s32 player_run_action(FarmPlayer *player)
         if (!item_is_print(player->held[HELD_ITEM].id) &&
             stored_item_stack_slot(player->items, player->itemSlots, &player->held[HELD_ITEM]) >= 0)
         {
+            s16 stored = player->held[HELD_ITEM].id;
+
             stored_item_move_count(&player->held[HELD_ITEM],
                                    &player->items[stored_item_stack_slot(player->items, player->itemSlots,
                                                                          &player->held[HELD_ITEM])],
                                    STORED_ITEM_STACK_MAX);
+            picture_match_carried(stored);
         }
         else
 #endif
@@ -2933,6 +2954,13 @@ static void player_zone_wool_box_use(FarmPlayer *player, FarmZone *zone)
 {
     if (item_is_wool(player->held[HELD_ITEM].id) != 0)
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (player->facing38 == zone->facing && !player_hand_has_room(player))
+        {
+            sound_play(2); /* the product needs the hand, and the rest of the stack a slot */
+        }
+        else
+#endif
         if (player->facing38 == zone->facing)
         {
             player_anim_state_update(player, PLAYER_MODE_MAKE_YARN, player->facing38 + 0x17, -2);
@@ -2948,6 +2976,13 @@ static void player_zone_egg_box_use(FarmPlayer *player, FarmZone *zone)
 {
     if (item_is_egg(player->held[HELD_ITEM].id))
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (player->facing38 == zone->facing && !player_hand_has_room(player))
+        {
+            sound_play(2); /* the product needs the hand, and the rest of the stack a slot */
+        }
+        else
+#endif
         if (player->facing38 == zone->facing)
         {
             player_anim_state_update(player, PLAYER_MODE_MAKE_MAYONNAISE, player->facing38 + 0x17, -2);
@@ -2963,6 +2998,13 @@ static void player_zone_milk_box_use(FarmPlayer *player, FarmZone *zone)
 {
     if (item_is_milk(player->held[HELD_ITEM].id))
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (player->facing38 == zone->facing && !player_hand_has_room(player))
+        {
+            sound_play(2); /* the product needs the hand, and the rest of the stack a slot */
+        }
+        else
+#endif
         if (player->facing38 == zone->facing)
         {
             player_anim_state_update(player, PLAYER_MODE_MAKE_CHEESE, player->facing38 + 0x17, -2);
@@ -4583,39 +4625,6 @@ static s32 stored_item_table_exchange(FarmStoredItem *current, s32 count, FarmSt
     switch (mode)
     {
     case 0:
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-        /* The hand takes one unit: from the stack last used when there is one, else the first. */
-        if (current == game_state.player.items && other->id == 0)
-        {
-            FarmStoredItem *source = current;
-            s32 j;
-
-            for (j = 0; j < count && storage_swap_hand_pref() != 0; j++)
-            {
-                if (current[j].id == storage_swap_hand_pref())
-                {
-                    source = &current[j];
-                    break;
-                }
-            }
-            if (source->id != 0 && stored_item_stackable(source->id))
-            {
-                *other = *source;
-                other->count = 1;
-                if (source->count >= 2)
-                {
-                    source->count--;
-                }
-                else
-                {
-                    stored_item_clear(source);
-                    stored_item_table_compact(current, count);
-                }
-                storage_swap_note_hand(other->id);
-                return -1;
-            }
-        }
-#endif
         saved = *current;
 
         current->id = 0;
@@ -4866,6 +4875,9 @@ s32 player_show_item(FarmStoredItem *item)
     s32 slot;
 
     player = &game_state.player;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    player_hand_put_away();
+#endif
     stored_item_clear(&player->shown);
     slot = PLAYER_MODE_06;
     mode = 11;
@@ -4881,6 +4893,26 @@ s32 player_show_item(FarmStoredItem *item)
     return 0;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Use one unit of a held stack. Returns 1 when the rest stays in the hand, carried on. */
+static s32 player_hand_use_one(FarmPlayer *player)
+{
+    if (!stored_item_use_one(&player->held[HELD_ITEM]))
+    {
+        return 0;
+    }
+    player_refresh_carry_state(player);
+    player_reset_pose();
+    return 1;
+}
+
+/* 1 when an item shown to the player would not push a held stack out of the hand. */
+static s32 player_hand_has_room(FarmPlayer *player)
+{
+    return player->held[HELD_ITEM].count < 2 ||
+           stored_item_table_fits(player->items, player->itemSlots, &player->held[HELD_ITEM]);
+}
+#endif
 /* Keep carrying: once the last item slot is free, put the carried item away. */
 static void player_carry_tick(void)
 {
@@ -5151,6 +5183,12 @@ void player_drop_held_item(FarmPlayer *player)
         player_facing_point(player, &local, 2);
         farm_place_held(item, &player->place.value, &local);
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (player_hand_use_one(player))
+    {
+        return;
+    }
+#endif
     picture_release_item(item);
     stored_item_clear(&player->held[HELD_ITEM]);
 }
@@ -5355,7 +5393,12 @@ static void thrown_item_update(FarmThrownItem *effect)
             if (thrown_item_anim.flags & 0x100)
             {
                 thrown_item_retire(effect);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                /* shortcut: with a full rucksack the egg is lost, as its boiled one would push the rest of the stack out. */
+                if (effect->phase == THROWN_ITEM_EGG_LANDED && player_hand_has_room(&game_state.player))
+#else
                 if (effect->phase == THROWN_ITEM_EGG_LANDED)
+#endif
                 {
                     pair.id = ITEM_SPA_BOILED_EGG;
                     pair.count = 1;
@@ -5566,6 +5609,9 @@ static s32 thrown_item_land(FarmThrownItem *effect)
         pair.count = 1;
         pair.id = item_fish_print_id(effect->kind);
         thrown_item_retire(effect);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (player_hand_has_room(&game_state.player))
+#endif
         player_show_item(&pair);
         return 1;
     }

@@ -148,8 +148,8 @@ static s16 item_anim_tick = 0;
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 /* The shipping bin screen (an enhancement): the cabinet's screen with the bin's own 8 x 8 slots in
- * place of the cabinet. Items put there are shipped on the spot; the slots only show what went in
- * during this visit, as the save keeps nothing but the shipped counts. */
+ * place of the cabinet. What is in them is shipped when the screen closes, so until then it can be
+ * taken back; the save keeps nothing but the shipped counts. */
 #define MSG_STORAGE_BIN_HINT 0x3AC
 static s32 item_bin_mode = 0;
 static FarmStoredItem item_bin_stage[ITEM_STORE_SLOTS];
@@ -161,69 +161,87 @@ static s32 item_bin_accepts(s16 id) {
     return id != 0 && item_category(id) != ITEM_CATEGORY_TOOL && game_state.itemInfo[id].sellPrice != 0;
 }
 
-/* The slot of the bin's list that takes `src`: a stack of the same kind with room, else the first empty. */
-static FarmStoredItem *item_bin_slot(FarmStoredItem *src) {
-    s32 i;
-
-    for (i = 0; i < ITEM_STORE_SLOTS; i++) {
-        if (stored_item_can_stack(&item_bin_stage[i], src) && item_bin_stage[i].count < STORED_ITEM_STACK_MAX) {
-            return &item_bin_stage[i];
-        }
-    }
-    for (i = 0; i < ITEM_STORE_SLOTS; i++) {
-        if (item_bin_stage[i].id == 0) {
-            return &item_bin_stage[i];
-        }
-    }
-    return 0;
-}
-
-/* Ship up to `amount` of `src` (a stack or the hand), one unit at a time into the shipment, and show
- * them in the bin's list. Returns how many went, 0 when refused. */
+/* Put up to `amount` of `src` in the bin's list. Returns how many went, 0 when refused. */
 static s32 item_bin_send(FarmStoredItem *src, s32 amount) {
-    FarmStoredItem *dst;
-    s32 total = 0;
-    s32 moved;
-    s32 i;
-    s16 id;
+    s16 id = src->id;
+    s32 total;
 
-    while (item_bin_accepts(src->id) && amount > 0) {
-        dst = item_bin_slot(src);
-        id = src->id;
-        if (dst == 0) {
-            break;
-        }
-        moved = stored_item_move_count(src, dst, amount);
-        if (moved == 0) {
-            break;
-        }
-        for (i = 0; i < moved; i++) {
-            estate_shipment_add(id);
-        }
-        amount -= moved;
-        total += moved;
+    if (!item_bin_accepts(id)) {
+        return 0;
     }
+    total = stored_item_table_put(item_bin_stage, ITEM_STORE_SLOTS, src, amount);
     if (total != 0) {
+        picture_match_carried(id);
         sound_play(0x13);
-        event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
     }
     return total;
 }
 
-/* A drop on the bin's list ships the stack that was picked (or one unit when `single`); a drop
- * inside the rucksack follows the game's rules. The bin's cells are not picked up again. */
-static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
-    FarmStoredItem *from = item_row_at(from_col, from_row);
-    s32 amount;
+/* Ship what the bin's list holds, unit by unit as a thrown item is, and empty it. */
+static void item_bin_ship(void) {
+    s32 i;
+    s32 n;
 
-    if (item_slot_category(from_col) == ITEM_SLOT_GRID) {
+    for (i = 0; i < ITEM_STORE_SLOTS; i++) {
+        for (n = 0; item_bin_stage[i].id != 0 && n < item_bin_stage[i].count; n++) {
+            estate_shipment_add(item_bin_stage[i].id);
+            event_flag_set(EVENT_FLAG_ITEM_SHIPPED, 1);
+        }
+        stored_item_clear(&item_bin_stage[i]);
+    }
+}
+
+/* Move up to `amount` of a stack onto an empty cell or its own kind, where the cell takes the item.
+ * Returns how many moved. */
+static s32 item_stack_move(FarmStoredItem *from, FarmStoredItem *to, s32 to_col, s32 amount) {
+    s16 id = from->id;
+    s32 moved;
+
+    if (from == to || !stored_item_stackable(id) || (to->id != 0 && !stored_item_can_stack(to, from))) {
         return 0;
     }
-    if (item_slot_category(to_col) != ITEM_SLOT_GRID) {
-        return single ? 0 : item_merge_dispatch(from_col, to_col, from_row, to_row);
+    if (item_slot_category(to_col) == ITEM_SLOT_GRID && item_bin_mode) {
+        if (!item_bin_accepts(id)) {
+            return 0;
+        }
+    } else if (item_slot_category(to_col) != ITEM_SLOT_HELD &&
+               (item_class_word_negative(id) == 0 || (item_slot_category(to_col) == ITEM_SLOT_GRID &&
+                                                       item_result_state != item_class_index(id)))) {
+        return 0;
     }
-    amount = single ? 1 : (from->count < 1 ? 1 : from->count);
-    return item_bin_send(from, amount) != 0;
+    moved = stored_item_move_count(from, to, amount);
+    picture_match_carried(id);
+    return moved;
+}
+
+/* A drop on the bin screen, of the whole stack or one unit when `single`: from the rucksack anywhere
+ * on the bin's list ships it, from the list onto a rucksack cell or the hand takes it back. */
+static s32 item_bin_drop(s32 from_col, s32 to_col, s32 from_row, s32 to_row, s32 single) {
+    FarmStoredItem *from = item_row_at(from_col, from_row);
+    FarmStoredItem *to = item_row_at(to_col, to_row);
+    s32 amount = single ? 1 : STORED_ITEM_STACK_MAX;
+
+    if (item_slot_category(from_col) != ITEM_SLOT_GRID) {
+        if (item_slot_category(to_col) == ITEM_SLOT_GRID) {
+            return item_bin_send(from, amount) != 0;
+        }
+        if (!single) {
+            return item_merge_dispatch(from_col, to_col, from_row, to_row);
+        }
+    }
+    return item_stack_move(from, to, to_col, amount) != 0;
+}
+
+/* One unit of the bin's list back into the rucksack. */
+static s32 item_bin_take_one(FarmStoredItem *from) {
+    s16 id = from->id;
+
+    if (id == 0 || stored_item_table_put(game_state.player.items,
+                                         2 << player_bag_level(game_state.player.rucksackLevel), from, 1) == 0) {
+        return 0;
+    }
+    picture_match_carried(id);
+    return 1;
 }
 
 static void item_result_reset(void);
@@ -339,6 +357,9 @@ void item_result_step(void) {
     } else if (item_result_state == ITEM_RESULT_CLOSING) {
         if (menu_get_phase() == TEXT_WINDOW_CLOSED) {
             menu_reset();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            item_bin_ship();
+#endif
             item_result_state = ITEM_RESULT_IDLE;
             farm_unpause();
             game_state.globalFlags |= GLOBAL_FLAG_TRANSITION_END;
@@ -848,13 +869,14 @@ static s32 item_select_input(void) {
     }
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     if (item_bin_mode && (flags & PAD_SQUARE)) {
-        /* One unit: from the picked cell onto the list, or straight from the cell under the cursor. */
+        /* One unit: from the picked cell, or straight across from the cell under the cursor. */
         if (item_held_x == idle) {
-            result = item_slot_category(item_cursor_x) != ITEM_SLOT_GRID &&
-                     item_bin_send(item_row_at(item_cursor_x, item_cursor_y), 1) != 0;
+            FarmStoredItem *cell = item_row_at(item_cursor_x, item_cursor_y);
+
+            result = item_slot_category(item_cursor_x) == ITEM_SLOT_GRID ? item_bin_take_one(cell)
+                                                                         : item_bin_send(cell, 1) != 0;
         } else {
-            result = item_slot_category(item_cursor_x) == ITEM_SLOT_GRID &&
-                     item_bin_drop(item_held_x, item_cursor_x, item_held_y, item_cursor_y, 1);
+            result = item_bin_drop(item_held_x, item_cursor_x, item_held_y, item_cursor_y, 1);
             if (item_row_at(item_held_x, item_held_y)->id == 0) {
                 item_held_x = ITEM_NOT_HELD;
             }
@@ -862,10 +884,6 @@ static s32 item_select_input(void) {
         item_pictures_release_unused();
         sound_play(result ? SOUND_MENU_CONFIRM : SOUND_MENU_REFUSE);
         return result;
-    }
-    if (item_bin_mode && (flags & PAD_CROSS) && item_held_x == idle && item_slot_category(item_cursor_x) == ITEM_SLOT_GRID) {
-        sound_play(SOUND_MENU_REFUSE);
-        return 0;
     }
 #endif
     if (flags & PAD_CROSS) {
@@ -937,6 +955,11 @@ static s32 item_merge_dispatch(s32 first_col, s32 second_col, s32 first_row, s32
         first = item_row_at(first_col, first_row);
         second = item_row_at(second_col, second_row);
         if (first->id == 0 && second->id == 0) return 1;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* Stacks move whole, and join their own kind, in every cell that takes the item. */
+        if (first->id == 0 ? item_stack_move(second, first, first_col, STORED_ITEM_STACK_MAX)
+                           : item_stack_move(first, second, second_col, STORED_ITEM_STACK_MAX)) return 1;
+#endif
         if (second->id == 0) return item_merge_resolve(first, first_col, second, second_col);
         if (first->id == 0) return item_merge_resolve(second, second_col, first, first_col);
         if (first->id != second->id)
@@ -1034,7 +1057,11 @@ static s32 item_merge_pair(FarmStoredItem *first, s32 first_arg, FarmStoredItem 
         }
         /* fall through */
     case ITEM_SLOT_HELD:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (0) {
+#else
         if (item_category(first->id) == ITEM_CATEGORY_CROP && first->count >= 2) {
+#endif
             return 0;
         }
         break;
@@ -1059,7 +1086,11 @@ static s32 item_merge_pair(FarmStoredItem *first, s32 first_arg, FarmStoredItem 
         }
         /* fall through */
     case ITEM_SLOT_HELD:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (0) {
+#else
         if (item_category(second->id) == ITEM_CATEGORY_CROP && second->count >= 2) {
+#endif
             return 0;
         }
         item_merge_categories(first, first_arg, second, second_arg, 1);

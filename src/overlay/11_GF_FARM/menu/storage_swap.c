@@ -106,18 +106,8 @@ static s32 storage_swap_marked = SPOT_NONE;
 #define SWAP_AMOUNT 4
 static s32 storage_swap_amount = 0;  /* how many to move from the marked spot, 0 for all */
 static s16 storage_amount_value = 1;
-/* The item last put in the hand, so the next pull-out continues with the same one, and whether the
- * hand just took a unit from a stack, so the pull-out animation plays when the screen closes. */
-static s16 storage_hand_pref = 0;
+/* Whether the hand just took items, so the pull-out animation plays when the screen closes. */
 static s32 storage_hand_pulled = 0;
-
-void storage_swap_note_hand(s16 id) {
-    storage_hand_pref = id;
-}
-
-s16 storage_swap_hand_pref(void) {
-    return storage_hand_pref;
-}
 
 s32 storage_swap_take_pulled(void) {
     s32 pulled = storage_hand_pulled;
@@ -188,12 +178,12 @@ static void storage_amount_popup(void) {
 }
 
 /* Move part of a stack, or stack onto the same item. Returns 1 when it handled the pair, with
- * *refused set; 0 leaves it to the game's own rules. The hand item stays single: only one unit goes
- * into it, so no use of it can leave a remainder behind. */
+ * *refused set; 0 leaves it to the game's own rules. */
 static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *second, s32 to,
                               s32 *refused) {
     s32 amount = storage_swap_amount;
     s32 moved;
+    s16 id;
 
     if (first->id == 0 && second->id != 0) {
         return storage_stack_move(second, to, first, from, refused);
@@ -211,18 +201,13 @@ static s32 storage_stack_move(FarmStoredItem *first, s32 from, FarmStoredItem *s
     if (second->id == 0 && !storage_spot_is_held(to) && item_class_word_negative(first->id) == 0) {
         return 1;
     }
-    if (to == SPOT_HELD_ITEM) {
-        if (second->id != 0) {
-            return 1;
-        }
-        amount = 1;
-    }
+    id = first->id;
     moved = stored_item_move_count(first, second, amount != 0 ? amount : STORED_ITEM_STACK_MAX);
     if (moved != 0) {
         *refused = 0;
         storage_swap_amount = 0;
+        picture_match_carried(id);
         if (to == SPOT_HELD_ITEM) {
-            storage_hand_pref = second->id;
             storage_hand_pulled = 1;
         }
     }
@@ -550,7 +535,12 @@ static s32 storage_try_swap(FarmStoredItem *first, s32 firstSpot, FarmStoredItem
             return 1;
         }
     case 1:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* Whole stacks may trade places, a chosen part of one may not. */
+        if (storage_swap_amount != 0 && storage_swap_amount != first->count) {
+#else
         if (item_category(first->id) == ITEM_CATEGORY_CROP && first->count >= 2) {
+#endif
             return 1;
         }
     }
@@ -560,7 +550,11 @@ static s32 storage_try_swap(FarmStoredItem *first, s32 firstSpot, FarmStoredItem
             return 1;
         }
     case 1:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (0) {
+#else
         if (item_category(second->id) == ITEM_CATEGORY_CROP && second->count >= 2) {
+#endif
             return 1;
         }
         storage_item_swap(first, second);
