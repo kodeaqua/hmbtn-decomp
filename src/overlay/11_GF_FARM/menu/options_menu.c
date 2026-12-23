@@ -459,7 +459,7 @@ extern int vbtn_window_escape(void);
 
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
-    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_TITLE, VANILLA_EXIT
+    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
 };
 
 static enum VanillaMenuPage page;
@@ -471,6 +471,271 @@ extern void vbtn_status_open(void (*draw)(void));
 extern void vbtn_status_close(void);
 extern void vbtn_status_close_to_title(void);
 
+#ifdef VBTN_MOD_TRAINER
+#include "event_flags.h"
+#include "greenhouse.h"
+#include "name_entry.h"
+#define VANILLA_PAUSE_ROWS 5
+
+/* The test menu: each row changes the running game, through the game's own functions where one does
+ * the job. The rows of the time page wait until the menu has closed and the farm runs again. */
+enum TrainerPage { TRAINER_PLAYER, TRAINER_NEW_ANIMAL, TRAINER_ANIMALS, TRAINER_FARM, TRAINER_TIME, TRAINER_PAGES };
+enum TrainerPending { TRAINER_NONE, TRAINER_SKIP_HOUR, TRAINER_SLEEP };
+
+static const struct {
+    const char *title;
+    const char *rows[5];
+} trainer_pages[TRAINER_PAGES] = {
+    {"Trainer: Player", {"Add 10000 G", "Full energy", "Max tools", "Full friendship"}},
+    {"Trainer: New animal", {"Cow", "Sheep", "Chicken"}},
+    {"Trainer: Animals", {"Make all young", "Make all adult", "Full hearts", "Heal and feed", "Birth tomorrow"}},
+    {"Trainer: Farm", {"Water all", "Grow one day", "Ripen crops", "Fill stocks"}},
+    {"Trainer: Time", {"Skip one hour", "Tomorrow", "Go to sleep"}},
+};
+static const s16 trainer_kinds[] = {ITEM_COW, ITEM_SHEEP, ITEM_CHICKEN};
+static int trainer_page, trainer_pending, trainer_naming;
+static u16 trainer_name[NAME_LENGTH];
+static const char *trainer_message;
+
+static const char *trainer_player(int action)
+{
+    FarmPlayer *player = &game_state.player;
+
+    switch (action) {
+    case 0:
+        estate_gold_change(10000, 0);
+        break;
+    case 1:
+        player->stamina = player->maxStamina;
+        player->fatigue = 0;
+        break;
+    case 2:
+        for (int i = 0; i < PLAYER_TOOL_KINDS; ++i)
+            player->toolExp[i] = 0xFFFF;
+        break;
+    case 3:
+        for (int i = 0; i < CHARACTER_COUNT; ++i) {
+            game_state.villagers[i].friendship = FRIENDSHIP_MAX;
+            game_state.villagers[i].affection = 0xFFFF;
+        }
+        break;
+    }
+    return "Done";
+}
+
+/* `days` is the record's age: cows and sheep count it in growthDays, chickens in pregnancy. */
+static int trainer_animal(FarmActor *actor, int action, u16 *sick, u16 *days, int young, int adult)
+{
+    if (actor->flags & (ACTOR_FLAG_HELD | ACTOR_FLAG_IN_EVENT))
+        return 0;
+    switch (action) {
+    case 0:
+        *days = young;
+        break;
+    case 1:
+        *days = adult;
+        break;
+    case 2:
+        actor->affection = 255;
+        return 1;
+    case 3:
+        *sick = 0;
+        actor->flags |= ACTOR_FLAG_FED_TODAY;
+        break;
+    }
+    actor->sprite.source = 0; /* the next tick loads the sprite of the new age or health */
+    return 1;
+}
+
+static const char *trainer_animals(int action)
+{
+    int changed = 0;
+
+    for (int i = 0; i < MAX_LIVESTOCK; ++i) {
+        FarmLivestock *animal = &game_state.animals.livestock[i];
+        int sheep = animal->actor.kind == ITEM_LAMB || animal->actor.kind == ITEM_SHEEP;
+
+        if (animal->actor.kind == ITEM_NOTHING || (action == 0 && animal->pregnancy != 0))
+            continue;
+        if (action == 4) {
+            if (animal->pregnancy != 0) {
+                animal->pregnancy = LIVESTOCK_GESTATION_DAYS - 1;
+                ++changed;
+            }
+        } else if (trainer_animal(&animal->actor, action, &animal->daysSick, &animal->growthDays, 0, 28)) {
+            ++changed;
+            if (action < 2)
+                animal->actor.kind = sheep ? (action ? ITEM_SHEEP : ITEM_LAMB) : (action ? ITEM_COW : ITEM_CALF);
+        }
+    }
+    for (int i = 0; i < MAX_CHICKENS && action < 4; ++i) {
+        FarmChicken *animal = &game_state.animals.chickens[i];
+
+        if ((animal->actor.kind == ITEM_CHICKEN || animal->actor.kind == ITEM_CHICK) &&
+            !(animal->actor.flags & ACTOR_FLAG_CLAIMED) &&
+            trainer_animal(&animal->actor, action, &animal->daysSick, &animal->pregnancy, 3, 10)) {
+            ++changed;
+            if (action < 2)
+                animal->actor.kind = action ? ITEM_CHICKEN : ITEM_CHICK;
+        }
+    }
+    return changed ? "Done" : action == 4 ? "No pregnant animal" : "No animal to change";
+}
+
+static const char *trainer_farm(int action)
+{
+    if (action == 3) {
+        FarmEstate *estate = &game_state.progress.estate;
+        estate->lumber = estate->fodder = estate->fishFood = estate->chickenFeed = ESTATE_STOCK_MAX;
+        return "Done";
+    }
+    for (int which = 0; which < 2; ++which) {
+        int rows = which ? GREENHOUSE_SIZE : FIELD_ROWS, cols = which ? GREENHOUSE_SIZE : FIELD_COLS;
+
+        if (which && game_state.progress.estate.greenhouseLevel == 0)
+            break;
+        for (int i = 0; i < rows * cols; ++i) {
+            FarmFieldTile *tile = field_tile_at(which, i % cols, i / cols);
+
+            if (action < 2) {
+                if (tile->ground == ITEM_TILLED_SOIL)
+                    tile->ground = ITEM_WATERED_SOIL;
+                else if (tile->ground == ITEM_SOWN_SOIL)
+                    tile->ground = ITEM_WATERED_SOWN_SOIL;
+            } else if (tile->value != FIELD_TILE_GROWN && item_is_seed(tile->value)) {
+                tile->kind = game_state.cropTable[game_state.itemInfo[tile->value].crop].grownStage;
+                tile->unused5 = 0; /* the days watered at this stage */
+            }
+        }
+    }
+    if (action == 1)
+        field_daily_tick();
+    /* Elsewhere the soil's pictures are made when the area loads. */
+    if (farm_area.mode.place.location == PLACE_FARM)
+        picture_cells_tick();
+    else if (farm_area.mode.place.location == PLACE_GREENHOUSE)
+        greenhouse_update_cells();
+    return "Done";
+}
+
+static const char *trainer_time(int action)
+{
+    if (action == 1) {
+        game_state.world.weatherTomorrow = (game_state.world.weatherTomorrow + 1) % 5;
+        return NULL;
+    }
+    if (action == 0 && game_state.progress.clock.time.hm.hour == 5)
+        return "Not before 6:00"; /* the new day starts there, and only sleep runs the night */
+    if (action == 2 && (game_state.player.stateFlags & PLAYER_FLAG_RIDING))
+        return "Not on the horse";
+    trainer_pending = action ? TRAINER_SLEEP : TRAINER_SKIP_HOUR;
+    page = VANILLA_CLOSED;
+    vbtn_status_close();
+    return NULL;
+}
+
+static void trainer_run_pending(void)
+{
+    if (trainer_pending == TRAINER_SKIP_HOUR) {
+        clock_fast_forward_unflagged(60);
+    } else { /* what the bed does when the player lies down */
+        farm_area.mode.eventMode = FARM_MODE_SLEEP;
+        fade_start_out(30, 0, 2);
+        sound_fade_out(30);
+        game_state.player.stateFlags |= PLAYER_FLAG_SCENE_CHANGE;
+        event_flag_set(EVENT_FLAG_OVERNIGHT, 1);
+    }
+    trainer_pending = TRAINER_NONE;
+}
+
+static const char *trainer_new_animal(int action)
+{
+    if (action == 2 ? !farm_chicken_find_free() : !livestock_find_free())
+        return "No room left";
+    trainer_naming = 1;
+    name_entry_reset();
+    name_entry_start_cancellable(trainer_name);
+    return NULL;
+}
+
+/* The name screen, as the shops run it. */
+static void trainer_name_step(void)
+{
+    s32 step = name_entry_step();
+
+    if (step == NAME_STEP_EDITING)
+        return;
+    trainer_naming = 0;
+    if (step == NAME_STEP_ACCEPTED) {
+        FarmActor *animal = farm_action_create(trainer_kinds[row], -1);
+
+        if (animal)
+            memcpy(animal->name, trainer_name, sizeof(trainer_name));
+        trainer_message = animal ? "Done" : "No room left";
+    }
+}
+
+static void trainer_draw(int esc)
+{
+    static const char *const weather[] = {"Sunny", "Rain", "Snow", "Storm", "Blizzard"};
+    static const char *(*const actions[])(int) = {
+        trainer_player, trainer_new_animal, trainer_animals, trainer_farm, trainer_time
+    };
+    u32 pressed = input_pad1->pressed, triggered = input_pad1->triggered;
+    u_long *ot = current_frame->otTags[0];
+    int count = 0;
+
+    if (trainer_naming) {
+        trainer_name_step();
+        return;
+    }
+    while (count < 5 && trainer_pages[trainer_page].rows[count])
+        ++count;
+    if (esc || (pressed & PAD_CIRCLE)) {
+        sound_play(1);
+        page = VANILLA_PAUSE;
+        row = VANILLA_PAUSE_ROWS - 1;
+        trainer_message = NULL;
+        return;
+    }
+    if (triggered & (PAD_LEFT | PAD_RIGHT)) {
+        trainer_page = (trainer_page + ((triggered & PAD_RIGHT) ? 1 : TRAINER_PAGES - 1)) % TRAINER_PAGES;
+        row = 0;
+        trainer_message = NULL;
+        sound_play(SOUND_MENU_CURSOR);
+        return;
+    }
+    if (triggered & (PAD_UP | PAD_DOWN)) {
+        row = (row + count + ((triggered & PAD_DOWN) ? 1 : -1)) % count;
+        trainer_message = NULL;
+        sound_play(SOUND_MENU_CURSOR);
+    } else if (pressed & PAD_CROSS) {
+        sound_play(SOUND_MENU_CONFIRM);
+        trainer_message = actions[trainer_page](row);
+        if (page == VANILLA_CLOSED || trainer_naming)
+            return;
+    }
+
+    const char *title = trainer_pages[trainer_page].title;
+    window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
+    window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
+    ot += OPTIONS_LAYER_TEXT;
+    vbtn_text_label(ot, title, 160 - (s16)strlen(title) * 4, 35);
+    for (int i = 0; i < count; ++i)
+        vbtn_text_label(ot, trainer_pages[trainer_page].rows[i], 55, 58 + 17 * i);
+    if (trainer_page == TRAINER_TIME)
+        vbtn_text_label(ot, weather[game_state.world.weatherTomorrow % 5], 174, 75);
+    vbtn_text_label(ot, "Left Right: Change Page", 43, 168);
+    vbtn_text_label(ot, "Cross: Select", 43, 180);
+    vbtn_text_label(ot, "Circle: Go Back", 43, 192);
+    if (trainer_message)
+        vbtn_text_label(ot, trainer_message, 43, 205);
+    ui_draw_icon_0b_1(&current_frame->otTags[0][OPTIONS_LAYER_CURSOR], 43, 58 + 17 * row);
+}
+#else
+#define VANILLA_PAUSE_ROWS 4
+#endif
+
 void vbtn_farm_settings_tick(void)
 {
     static int escape_held;
@@ -480,6 +745,9 @@ void vbtn_farm_settings_tick(void)
     escape_pressed = esc;
 
     if (page == VANILLA_CLOSED) {
+#ifdef VBTN_MOD_TRAINER
+        esc |= trainer_pending;
+#endif
         if (!esc || farm_area.mode.view != FARM_VIEW_NORMAL ||
             farm_area.mode.eventMode != FARM_MODE_IDLE ||
             !fade_is_settled() ||
@@ -490,6 +758,12 @@ void vbtn_farm_settings_tick(void)
                                       GLOBAL_FLAG_TRANSITION | GLOBAL_FLAG_DEMO_START |
                                       GLOBAL_FLAG_INPUT_REPLAY)))
             return;
+#ifdef VBTN_MOD_TRAINER
+        if (trainer_pending) {
+            trainer_run_pending();
+            return;
+        }
+#endif
         game_state.globalFlags |= GLOBAL_FLAG_PAUSED | GLOBAL_FLAG_MENU_OPEN;
         page = VANILLA_PAUSE;
         row = failed = escape_pressed = 0;
@@ -499,21 +773,28 @@ void vbtn_farm_settings_tick(void)
 
 static void vbtn_farm_settings_draw(void)
 {
-    static const char *const labels[][4] = {
-        {"Resume", "Settings", "Back to Title", "Exit"},
+    static const char *const labels[][5] = {
+        {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
         {"Display", "Audio", "Graphics"},
         {"Window mode", "Resolution", "FPS"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"}
     };
-    static const int rows[] = {4, 3, VBTN_FIXED_DISPLAY ? 1 : 3, 1, VBTN_FIXED_DISPLAY ? 2 : 3};
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 3, VBTN_FIXED_DISPLAY ? 1 : 3, 1, VBTN_FIXED_DISPLAY ? 2 : 3};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
-    static const int settings[][4] = {
-        {-1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}
+    static const int settings[][5] = {
+        {-1, -1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
     escape_pressed = 0;
+#ifdef VBTN_MOD_TRAINER
+    if (page == VANILLA_TRAINER) {
+        trainer_draw(esc);
+        input_pad1->pressed = input_pad1->triggered = 0;
+        return;
+    }
+#endif
     int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
     int first = VBTN_FIXED_DISPLAY && page == VANILLA_DISPLAY ? 2 : 0;
     int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][first + row];
@@ -540,7 +821,7 @@ static void vbtn_farm_settings_draw(void)
         row = failed = 0;
     } else if (confirm && (page == VANILLA_PAUSE || page == VANILLA_CATEGORIES)) {
         static const enum VanillaMenuPage pause_pages[] = {
-            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_TITLE, VANILLA_EXIT
+            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_TITLE, VANILLA_EXIT, VANILLA_TRAINER
         };
         sound_play(0);
         page = page == VANILLA_PAUSE ? pause_pages[row] : VANILLA_DISPLAY + row;
@@ -562,7 +843,7 @@ static void vbtn_farm_settings_draw(void)
     const u32 consumed = PAD_ARROWS_MASK | PAD_CROSS | PAD_CIRCLE | PAD_START;
     input_pad1->pressed &= ~consumed;
     input_pad1->triggered &= ~consumed;
-    if (page == VANILLA_CLOSED)
+    if (page == VANILLA_CLOSED || page == VANILLA_TRAINER)
         return;
     u_long *ot = current_frame->otTags[0];
     if (page >= VANILLA_TITLE) {
@@ -595,10 +876,11 @@ static void vbtn_farm_settings_draw(void)
     int pause = page == VANILLA_PAUSE;
     s16 left = pause ? 109 : 55;
     s16 top = pause ? 83 : 58;
+    s16 more = 17 * (VANILLA_PAUSE_ROWS - 4);
     count = rows[page - 1];
     if (pause) {
-        window_frame_draw_at(&ot[28], 1, 84, 53, 152, 101);
-        window_frame_draw_at(&ot[27], 1, 84, 160, 152, 27);
+        window_frame_draw_at(&ot[28], 1, 84, 53, 152, 101 + more);
+        window_frame_draw_at(&ot[27], 1, 84, 160 + more, 152, 27);
     } else {
         window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
         window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
@@ -621,10 +903,10 @@ static void vbtn_farm_settings_draw(void)
     /* The Rucksack hint uses the letter D and the game button glyphs. */
     u_long *help = &ot[OPTIONS_LAYER_TEXT];
     if (pause) {
-        text_draw_plain(help, cross, 101, 166);
-        vbtn_text_label(help, "Select", 114, 166);
-        text_draw_plain(help, circle, 174, 166);
-        vbtn_text_label(help, "Back", 187, 166);
+        text_draw_plain(help, cross, 101, 166 + more);
+        vbtn_text_label(help, "Select", 114, 166 + more);
+        text_draw_plain(help, circle, 174, 166 + more);
+        vbtn_text_label(help, "Back", 187, 166 + more);
         return;
     }
     if (!VBTN_FIXED_DISPLAY)
