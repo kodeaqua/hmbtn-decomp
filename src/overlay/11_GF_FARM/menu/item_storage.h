@@ -22,6 +22,8 @@ void item_result_begin_state7(void);
 void item_result_begin_state4(void);
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 void item_result_begin_bin(void);
+struct TmdHeader;
+s32 item_bin_spot(struct TmdHeader *ground, VECTOR *from, VECTOR *spot);
 #endif
 void item_picture_slots_clear(void);
 void item_picture_slots_unmark(void);

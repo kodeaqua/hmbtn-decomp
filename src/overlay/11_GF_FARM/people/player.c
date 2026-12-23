@@ -508,14 +508,6 @@ void player_frame_update(void)
         }
     }
     player->latches &= ~PLAYER_LATCH_MARKER;
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-    /* The game's own marker (the arrow it draws over the player at a doorway) tells that the cross
-     * button opens the shipping bin: the hand is empty and the tile ahead is the shipping area. */
-    if (player->held[HELD_ITEM].id == 0 && (player_status_word & 0x80))
-    {
-        player->latches |= PLAYER_LATCH_MARKER;
-    }
-#endif
     if (player->stateFlags & PLAYER_FLAG_SCRIPTED)
     {
         farm_buttons_held = game_state.player.scriptHeld;
@@ -4180,6 +4172,30 @@ static void player_draw_body(FarmPlayer *player, s32 offset, FarmScreenXY *pos)
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The game's own marker, the arrow it draws over the player at a doorway, over the shipping bin
+ * while the player is near it. */
+static void player_draw_bin_marker(FarmPlayer *player)
+{
+    VECTOR spot;
+    SVECTOR vertex;
+    FarmScreenXY screen;
+
+    if (item_bin_spot(farm_model.tmd, &player->position, &spot) == 0)
+    {
+        return;
+    }
+    vertex.vx = spot.vx + 150;
+    vertex.vy = spot.vy - 100;
+    vertex.vz = spot.vz - 150;
+    if (gte_project_vertex(&screen, &vertex) != 0)
+    {
+        anim_draw_sprt_cursor(&current_frame->ot[40], &ui_icon_anim, 0xE,
+                              (game_state.frameCount >> 2) & 1,
+                              screen.x, (screen.y - 50));
+    }
+}
+#endif
 /* Project the hand point and draw the toys, the marker, the carried item and the body (in the
  * order the pose needs), then the cursor, and the ridden cow or horse. */
 void player_draw(VECTOR *position, s32 unused)
@@ -4192,6 +4208,9 @@ void player_draw(VECTOR *position, s32 unused)
     {
         return;
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    player_draw_bin_marker(player);
+#endif
     hand_vertex.vx = position->vx + 150;
     hand_vertex.vy = position->vy - 100;
     hand_vertex.vz = position->vz - 150;

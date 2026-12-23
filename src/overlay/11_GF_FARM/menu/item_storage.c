@@ -34,6 +34,7 @@
 #include "ui_icons.h"
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 #include "estate.h"
+#include "model.h"
 #include "storage_swap.h"
 #endif
 
@@ -252,6 +253,117 @@ static s32 item_bin_take_one(FarmStoredItem *from) {
     }
     picture_match_carried(id);
     return 1;
+}
+
+#define BIN_NEAR 600            /* how far from the shipping area its marker shows, under three steps */
+#define GROUND_FLAG_SHIPPING 0x80
+
+/* An upright box over the ground: its edges on x and z, and its top (y grows downwards). */
+typedef struct GroundBox {
+    s32 min_x;
+    s32 max_x;
+    s32 min_z;
+    s32 max_z;
+    s32 top;
+} GroundBox;
+
+/* The box of the ground primitive at `prim`. Returns its size in bytes, 0 for one of no ground kind. */
+static s32 ground_prim_box(u8 *prim, SVECTOR *vertices, GroundBox *box) {
+    /* The kinds ground.c walks: the size, the offset of the vertex indices and their number. */
+    static const struct { u16 code; u8 size; u8 first; u8 corners; } kinds[] = {
+        {TMD_PRIM_F3_RAW, 0x10, 0x08, 3}, {TMD_PRIM_G3_RAW, 0x18, 0x10, 3},
+        {TMD_PRIM_FT3_RAW, 0x1C, 0x14, 3}, {TMD_PRIM_GT3_RAW, 0x24, 0x1C, 3},
+        {TMD_PRIM_F4_RAW, 0x10, 0x08, 4}, {TMD_PRIM_G4_RAW, 0x1C, 0x14, 4},
+        {TMD_PRIM_FT4_RAW, 0x20, 0x18, 4}, {TMD_PRIM_GT4_RAW, 0x2C, 0x24, 4},
+    };
+    u32 code = (*(u32 *)prim & TMD_PRIM_CODE_MASK) >> 16;
+    u32 k;
+    s32 i;
+
+    for (k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++) {
+        if (kinds[k].code == code) {
+            for (i = 0; i < kinds[k].corners; i++) {
+                SVECTOR *v = &vertices[*(u16 *)(prim + kinds[k].first + i * 2)];
+
+                if (i == 0 || v->vx < box->min_x) box->min_x = v->vx;
+                if (i == 0 || v->vx > box->max_x) box->max_x = v->vx;
+                if (i == 0 || v->vz < box->min_z) box->min_z = v->vz;
+                if (i == 0 || v->vz > box->max_z) box->max_z = v->vz;
+                if (i == 0 || v->vy < box->top) box->top = v->vy;
+            }
+            return kinds[k].size;
+        }
+    }
+    return 0;
+}
+
+/* The gap between two boxes on the axis where it is widest, 0 when they touch. */
+static s32 ground_box_gap(GroundBox *a, GroundBox *b) {
+    s32 gap = 0;
+
+    if (a->min_x - b->max_x > gap) gap = a->min_x - b->max_x;
+    if (b->min_x - a->max_x > gap) gap = b->min_x - a->max_x;
+    if (a->min_z - b->max_z > gap) gap = a->min_z - b->max_z;
+    if (b->min_z - a->max_z > gap) gap = b->min_z - a->max_z;
+    return gap;
+}
+
+/* Find the shipping area near `from`: the ground primitives flagged as shipping that touch each
+ * other. Sets `spot` to the middle of its top and returns 1, or returns 0 when none is near. */
+s32 item_bin_spot(TmdHeader *ground, VECTOR *from, VECTOR *spot) {
+    GroundBox area = {from->vx, from->vx, from->vz, from->vz, 0};
+    GroundBox best = area;
+    s32 reach = BIN_NEAR;
+    s32 found = 0;
+    s32 grown = 1;
+
+    /* The first walk finds the nearest primitive, the next ones add its neighbours until none is left. */
+    while (ground != 0 && grown) {
+        s32 i;
+
+        grown = 0;
+        for (i = 0; i < ground->n_obj; i++) {
+            TmdObject *object = &ground->objects[i];
+            u8 *prim = (u8 *)ground->objects + object->primitive_top;
+            u32 n;
+
+            for (n = 0; object->scale != 0 && n < object->n_primitive; n++) {
+                GroundBox box;
+                s32 size = ground_prim_box(prim, (SVECTOR *)((u8 *)ground->objects + object->vert_top), &box);
+                s32 gap;
+
+                if (size == 0) {
+                    break;
+                }
+                if (*(u32 *)prim & GROUND_FLAG_SHIPPING) {
+                    gap = ground_box_gap(&area, &box);
+                    if (!found && gap <= reach) {
+                        reach = gap - 1;
+                        best = box;
+                        grown = 1;
+                    } else if (found && gap == 0 &&
+                               (box.min_x < area.min_x || box.max_x > area.max_x || box.min_z < area.min_z ||
+                                box.max_z > area.max_z || box.top < area.top)) {
+                        if (box.min_x < area.min_x) area.min_x = box.min_x;
+                        if (box.max_x > area.max_x) area.max_x = box.max_x;
+                        if (box.min_z < area.min_z) area.min_z = box.min_z;
+                        if (box.max_z > area.max_z) area.max_z = box.max_z;
+                        if (box.top < area.top) area.top = box.top;
+                        grown = 1;
+                    }
+                }
+                prim += size;
+            }
+        }
+        if (!found && grown) {
+            area = best;
+            found = 1;
+        }
+    }
+    spot->vx = (area.min_x + area.max_x) / 2;
+    spot->vy = area.top;
+    spot->vz = (area.min_z + area.max_z) / 2;
+    return found;
 }
 
 static void item_result_reset(void);
