@@ -65,6 +65,9 @@
 #include "ui_icons.h"
 #include "villager.h"
 #include "weather.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "afile.h"
+#endif
 
 typedef struct FarmHopStep {
     s16  dx;
@@ -3951,6 +3954,31 @@ static s32 player_update_mode(void)
     return 1;
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The pictures of the milker, the clippers, the brush and the chicken feed, one under the other in a
+ * part of VRAM that none of the disc's texture packs use (816 to 831, 304 to 503), with their palettes
+ * above them. They stay there all day. The feed is last, as its file has a second picture below. */
+#define CHORE_ART_X 816
+#define CHORE_ART_Y 344
+#define CHORE_CLUT_Y 340
+#define CHORE_ART_SIZE 32
+#define CHORE_TOOLS (ITEM_BRUSH - ITEM_MILKER + 1)
+
+static void player_load_chore_art(void)
+{
+    s32 i;
+
+    afile_read_sectors(0, 0x3C19000 + (ITEM_MILKER << 11), CHORE_TOOLS * 0x800, 0, game_state.work.sector);
+    afile_read_sectors(0, 0x3C19000 + (ITEM_CHICKEN_FEED << 11), 0x800, 0,
+                       game_state.work.sector + CHORE_TOOLS * 0x800);
+    for (i = 0; i <= CHORE_TOOLS; i++)
+    {
+        texture_pack_load_at(game_state.work.sector + i * 0x800 + 0x100, CHORE_ART_X - 320,
+                             CHORE_ART_Y + i * CHORE_ART_SIZE, CHORE_ART_X - 320, CHORE_CLUT_Y + i - 254);
+    }
+}
+
+#endif
 /* Load the pictures of the held, tool and item slots into VRAM. */
 void player_load_item_pictures(void)
 {
@@ -3959,6 +3987,9 @@ void player_load_item_pictures(void)
     FarmStoredItem *tools;
     u32 count;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    player_load_chore_art();
+#endif
     count = 0;
     base = &game_state.player;
     entry = base->held;
@@ -4212,6 +4243,191 @@ static void player_draw_bin_marker(FarmPlayer *player)
                               screen.x, (screen.y - 34)); /* the finger ends just over the roof */
     }
 }
+
+/* What an animal can get today, in the order its icons are drawn. */
+enum AnimalChore
+{
+    CHORE_TALK,
+    CHORE_BRUSH,
+    CHORE_MILK,
+    CHORE_SHEAR,
+    CHORE_FEED,
+    CHORE_COUNT
+};
+#define CHORE_REACH 800   /* how near the player an animal shows its icons, four steps */
+#define CHORE_ICON 20     /* the width and height of an icon */
+#define CHORE_SPACING 22
+#define CHORE_SHEAR_DAYS 7 /* LIVESTOCK_SHEAR_DAYS */
+
+/* The cow, sheep or chicken nearest the player and in reach, or 0. */
+static FarmActor *player_near_livestock(FarmPlayer *player)
+{
+    FarmActor *nearest = 0;
+    s32 best = CHORE_REACH * CHORE_REACH;
+    s32 i;
+
+    for (i = 0; i < MAX_LIVESTOCK + MAX_CHICKENS; i++)
+    {
+        FarmActor *animal = i < MAX_LIVESTOCK ? &game_state.animals.livestock[i].actor
+                                              : &game_state.animals.chickens[i - MAX_LIVESTOCK].actor;
+        s32 dx = animal->position.vx - player->position.vx;
+        s32 dz = animal->position.vz - player->position.vz;
+
+        if (((animal->kind < ITEM_CALF || animal->kind > ITEM_SHEEP) && animal->kind != ITEM_CHICKEN) ||
+            animal->place.location != player->place.location ||
+            (animal->flags & (ACTOR_FLAG_DIED | ACTOR_FLAG_IN_EVENT | ACTOR_FLAG_HELD)) ||
+            abs(dx) >= CHORE_REACH || abs(dz) >= CHORE_REACH || dx * dx + dz * dz >= best)
+        {
+            continue;
+        }
+        best = dx * dx + dz * dz;
+        nearest = animal;
+    }
+    return nearest;
+}
+
+/* 1 when the chicken is fed: it found its food outside, or the coop's bins hold enough for it. At night
+ * the chickens in the coop eat one bin each, in the order of their slots (chicken_daily_tick). */
+static s32 chicken_is_fed(FarmActor *chicken)
+{
+    s32 left = 0;
+    s32 i;
+
+    if ((chicken->flags & ACTOR_FLAG_FED_TODAY) || chicken->place.location != PLACE_4)
+    {
+        return (chicken->flags & ACTOR_FLAG_FED_TODAY) != 0;
+    }
+    for (i = 0; i < COOP_FEED_BINS; i++)
+    {
+        left += game_state.progress.estate.coopFeedBins[i] != 0;
+    }
+    for (i = 0; &game_state.animals.chickens[i].actor != chicken; i++)
+    {
+        FarmActor *other = &game_state.animals.chickens[i].actor;
+
+        left -= other->kind == ITEM_CHICKEN && other->place.location == PLACE_4 &&
+                !(other->flags & ACTOR_FLAG_FED_TODAY);
+    }
+    return left > 0;
+}
+
+/* Whether `chore` is done for the animal today: 1 done, 0 still to do, -1 not something it can get.
+ * The rules are the ones livestock.c gives milk and wool by. The game keeps nothing but the feeding for
+ * a chicken. */
+static s32 animal_chore_state(FarmActor *actor, s32 chore)
+{
+    FarmLivestock *animal = (FarmLivestock *)actor;
+    u32 flags = actor->flags;
+
+    if ((actor->kind == ITEM_CHICKEN) != (chore == CHORE_FEED))
+    {
+        return -1;
+    }
+    switch (chore)
+    {
+    case CHORE_TALK:
+        return (flags & ACTOR_FLAG_TALKED_TODAY) != 0;
+    case CHORE_BRUSH:
+        return (flags & ACTOR_FLAG_BIT2) != 0;
+    case CHORE_MILK:
+        if (animal->actor.kind != ITEM_COW || animal->pregnancy != 0 || animal->actor.affection < 2 ||
+            !(flags & ACTOR_FLAG_FED_YESTERDAY))
+        {
+            return -1;
+        }
+        return (flags & ACTOR_FLAG_COW_CUE_TODAY) != 0;
+    case CHORE_FEED:
+        return chicken_is_fed(actor);
+    default:
+        if (animal->actor.kind != ITEM_SHEEP || animal->pregnancy != 0)
+        {
+            return -1;
+        }
+        return animal->daysSinceShearing < CHORE_SHEAR_DAYS;
+    }
+}
+
+/* Draw one chore's icon with its bottom centre at (x, y): the game's own speech balloon for talking,
+ * and the picture of the tool or the feed for the others. A chore still to do is dark, a done one bright with a
+ * small heart. */
+static void chore_icon_draw(s32 chore, s32 done, s16 x, s16 y)
+{
+    static const u8 tool_of[CHORE_COUNT] = {0, ITEM_BRUSH - ITEM_MILKER, 0, ITEM_CLIPPERS - ITEM_MILKER,
+                                             CHORE_TOOLS};
+    u_long *ot = &current_frame->ot[40];
+    s32 shade = done ? 0x80 : 0x40;
+    s32 tool = tool_of[chore];
+    PrimCursor work;
+
+    if (done)
+    {
+        ui_draw_icon_2a(ot, x + 3, y - 8);
+    }
+    work.bytes = gs_work_alloc(0);
+    if (chore == CHORE_TALK)
+    {
+        u8 *end;
+
+        anim_draw_sprt_cursor(ot, &ui_icon_anim, 0x20, 0, x, y);
+        end = gs_work_alloc(0);
+        while (work.bytes < end)
+        {
+            setRGB0(work.sprt, shade, shade, shade);
+            work.sprt++;
+            work.mode++;
+        }
+        return;
+    }
+    setPolyFT4(work.ft4);
+    setRGB0(work.ft4, shade, shade, shade);
+    setXYWH(work.ft4, x - CHORE_ICON / 2, y - CHORE_ICON, CHORE_ICON, CHORE_ICON);
+    setUVWH(work.ft4, (CHORE_ART_X & 0x3F) * 4, (CHORE_ART_Y & 0xFF) + tool * CHORE_ART_SIZE, CHORE_ART_SIZE,
+            CHORE_ART_SIZE);
+    work.ft4->tpage = getTPage(0, 0, CHORE_ART_X & ~0x3F, CHORE_ART_Y & ~0xFF);
+    work.ft4->clut = getClut(CHORE_ART_X, CHORE_CLUT_Y + tool);
+    addPrim(ot, work.ft4);
+    work.ft4++;
+    gs_work_release(work.bytes);
+}
+
+/* Over the nearest cow, sheep or chicken, an icon for each thing it can get today. The animal's own balloon
+ * takes their place while it shows one. */
+static void player_draw_animal_chores(FarmPlayer *player)
+{
+    FarmActor *animal = player_near_livestock(player);
+    SVECTOR vertex;
+    FarmScreenXY screen;
+    s32 state[CHORE_COUNT];
+    s32 count = 0;
+    s32 chore;
+
+    if (animal == 0 || animal->cue.phase != 0 || (player->stateFlags & PLAYER_FLAG_RIDING) ||
+        (game_state.globalFlags & GLOBAL_FLAG_TRANSITION))
+    {
+        return;
+    }
+    vertex.vx = animal->position.vx + 150;
+    vertex.vy = animal->position.vy - 100;
+    vertex.vz = animal->position.vz - 150;
+    if (gte_project_vertex(&screen, &vertex) == 0)
+    {
+        return;
+    }
+    for (chore = 0; chore < CHORE_COUNT; chore++)
+    {
+        state[chore] = animal_chore_state(animal, chore);
+        count += state[chore] >= 0;
+    }
+    screen.x -= (count - 1) * CHORE_SPACING / 2;
+    for (chore = 0; chore < CHORE_COUNT; chore++)
+    {
+        if (state[chore] >= 0)
+        {
+            chore_icon_draw(chore, state[chore], screen.x, screen.y - (animal->kind == ITEM_CHICKEN ? 24 : 40));
+            screen.x += CHORE_SPACING;
+        }
+    }
+}
 #endif
 /* Project the hand point and draw the toys, the marker, the carried item and the body (in the
  * order the pose needs), then the cursor, and the ridden cow or horse. */
@@ -4227,6 +4443,7 @@ void player_draw(VECTOR *position, s32 unused)
     }
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     player_draw_bin_marker(player);
+    player_draw_animal_chores(player);
 #endif
     hand_vertex.vx = position->vx + 150;
     hand_vertex.vy = position->vy - 100;
