@@ -19,6 +19,9 @@
 #include "staff.h"
 #include "text.h"
 #include "texture_pack.h"
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "pad.h"
+#endif
 
 #define STAFF_ROUTE_CAP 10
 #define STAFF_SCROLL_SPEED_DEFAULT 0x800
@@ -316,6 +319,11 @@ static void staff_roll_tick(void) {
     case STAFF_ROLL_SCROLL:
         staff_script_fn();
         staff_scroll_fn();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (input_pad1->pressed & PAD_START) {
+            staff_ended = 1;
+        }
+#endif
         if (staff_ended == 1) {
             fade_start_out(STAFF_FADE_FRAMES, 0, 2);
             staff_roll_step++;

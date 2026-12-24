@@ -195,6 +195,10 @@ void name_entry_start_cancellable(u16 *name) {
 
 s32 name_entry_step(void) {
     if (name_phase != NAME_PHASE_IDLE) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        extern void vbtn_skip_set(int on);
+        vbtn_skip_set(0); /* a skipped event waits for the name */
+#endif
         prim_add_tile(&current_frame->otTags[0][27], 0, 0, HWD0, VWD0, 0, 1);
         name_grid_step();
         switch (name_phase) {

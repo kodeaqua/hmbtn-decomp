@@ -472,30 +472,296 @@ extern void vbtn_status_close(void);
 extern void vbtn_status_close_to_title(void);
 
 #ifdef VBTN_MOD_TRAINER
+#include "clock.h"
+#include "clock_events.h"
+#include "event_commands.h"
 #include "event_flags.h"
+#include "farm_probe.h"
+#include "farm_vars.h"
 #include "greenhouse.h"
+#include "horse.h"
+#include "house.h"
+#include "milestones.h"
 #include "name_entry.h"
+#include "picture_cells.h"
+#include "scene.h"
 #define VANILLA_PAUSE_ROWS 5
 
 /* The test menu: each row changes the running game, through the game's own functions where one does
- * the job. The rows of the time page wait until the menu has closed and the farm runs again. */
-enum TrainerPage { TRAINER_PLAYER, TRAINER_NEW_ANIMAL, TRAINER_ANIMALS, TRAINER_FARM, TRAINER_TIME, TRAINER_PAGES };
-enum TrainerPending { TRAINER_NONE, TRAINER_SKIP_HOUR, TRAINER_SLEEP };
+ * the job. A change of time or place waits until the menu has closed and the farm runs again. */
+enum TrainerPage {
+    TRAINER_PLAYER, TRAINER_ALWAYS, TRAINER_ITEM, TRAINER_PEOPLE, TRAINER_NEW_ANIMAL, TRAINER_ANIMALS,
+    TRAINER_HELPERS, TRAINER_FARM, TRAINER_BUILDINGS, TRAINER_TIME, TRAINER_DATE, TRAINER_PLACE, TRAINER_TOWN,
+    TRAINER_PAGES
+};
+enum TrainerPending { TRAINER_NONE, TRAINER_SKIP_HOUR, TRAINER_SLEEP, TRAINER_GO };
+enum TrainerToggle { TRAINER_ENERGY, TRAINER_STOP_TIME, TRAINER_FAST, TRAINER_TOGGLES };
 
 static const struct {
     const char *title;
     const char *rows[5];
 } trainer_pages[TRAINER_PAGES] = {
-    {"Trainer: Player", {"Add 10000 G", "Full energy", "Max tools", "Full friendship"}},
-    {"Trainer: New animal", {"Cow", "Sheep", "Chicken"}},
+    {"Trainer: Player", {"Add 10000 G", "Full energy", "Max tools", "Full friendship", "Largest energy"}},
+    {"Trainer: Always on", {"Full energy", "Stop time", "Walk faster"}},
+    {"Trainer: Give item", {"Item", "Amount", "Give"}},
+    {"Trainer: People", {"Person", "Friendship", "Hearts"}},
+    {"Trainer: New animal", {"Cow", "Sheep", "Chicken", "Pony", "Horse"}},
     {"Trainer: Animals", {"Make all young", "Make all adult", "Full hearts", "Heal and feed", "Birth tomorrow"}},
+    {"Trainer: Helpers", {"Full sprite hearts", "Best dog"}},
     {"Trainer: Farm", {"Water all", "Grow one day", "Ripen crops", "Fill stocks"}},
+    {"Trainer: Buildings", {"Build the next", "Build all", "Coop and barn makers", "Larger rucksack", "Kitchen tools"}},
     {"Trainer: Time", {"Skip one hour", "Tomorrow", "Go to sleep"}},
+    {"Trainer: Date", {"Season", "Day", "Sleep until then"}},
+    {"Trainer: Go to", {"House", "Town square", "Mountain", "Beach", "Mine"}},
+    {"Trainer: Go to town", {"Supermarket", "Clinic", "Inn", "Church", "Yodel Ranch"}},
 };
-static const s16 trainer_kinds[] = {ITEM_COW, ITEM_SHEEP, ITEM_CHICKEN};
+static const s16 trainer_kinds[] = {ITEM_COW, ITEM_SHEEP, ITEM_CHICKEN, ITEM_PONY, ITEM_HORSE};
+/* What the rucksack takes. The rest is furniture, animals, field objects and event items. */
+static const struct {
+    s16 id;
+    const char *name;
+} trainer_items[] = {
+    {ITEM_SICKLE, "Sickle"},
+    {ITEM_COPPER_SICKLE, "Copper Sickle"},
+    {ITEM_SILVER_SICKLE, "Silver Sickle"},
+    {ITEM_GOLD_SICKLE, "Gold Sickle"},
+    {ITEM_MYSTRILE_SICKLE, "Mystrile Sickle"},
+    {ITEM_HOE, "Hoe"},
+    {ITEM_COPPER_HOE, "Copper Hoe"},
+    {ITEM_SILVER_HOE, "Silver Hoe"},
+    {ITEM_GOLD_HOE, "Gold Hoe"},
+    {ITEM_MYSTRILE_HOE, "Mystrile Hoe"},
+    {ITEM_AX, "Ax"},
+    {ITEM_COPPER_AX, "Copper Ax"},
+    {ITEM_SILVER_AX, "Silver Ax"},
+    {ITEM_GOLD_AX, "Gold Ax"},
+    {ITEM_MYSTRILE_AX, "Mystrile Ax"},
+    {ITEM_HAMMER, "Hammer"},
+    {ITEM_COPPER_HAMMER, "Copper Hammer"},
+    {ITEM_SILVER_HAMMER, "Silver Hammer"},
+    {ITEM_GOLD_HAMMER, "Gold Hammer"},
+    {ITEM_MYSTRILE_HAMMER, "Mystrile Hammer"},
+    {ITEM_WATERING_CAN, "Watering Can"},
+    {ITEM_COPPER_WATERING_CAN, "Copper Watering Can"},
+    {ITEM_SILVER_WATERING_CAN, "Silver Watering Can"},
+    {ITEM_GOLD_WATERING_CAN, "Gold Watering Can"},
+    {ITEM_MYSTRILE_WATERING_CAN, "Mystrile Watering Can"},
+    {ITEM_MILKER, "Milker"},
+    {ITEM_CLIPPERS, "Clippers"},
+    {ITEM_BRUSH, "Brush"},
+    {ITEM_BELL, "Bell"},
+    {ITEM_ANIMAL_MEDICINE, "Animal Medicine"},
+    {ITEM_COW_MIRACLE_POTION, "Cow Miracle Potion"},
+    {ITEM_SHEEP_MIRACLE_POTION, "Sheep Miracle Potion"},
+    {ITEM_BLUE_FEATHER, "Blue Feather"},
+    {ITEM_TURNIP_SEEDS, "Turnip Seeds"},
+    {ITEM_POTATO_SEEDS, "Potato Seeds"},
+    {ITEM_CUCUMBER_SEEDS, "Cucumber Seeds"},
+    {ITEM_STRAWBERRY_SEEDS, "Strawberry Seeds"},
+    {ITEM_CABBAGE_SEEDS, "Cabbage Seeds"},
+    {ITEM_TOMATO_SEEDS, "Tomato Seeds"},
+    {ITEM_CORN_SEEDS, "Corn Seeds"},
+    {ITEM_ONION_SEEDS, "Onion Seeds"},
+    {ITEM_PUMPKIN_SEEDS, "Pumpkin Seeds"},
+    {ITEM_PINEAPPLE_SEEDS, "Pineapple Seeds"},
+    {ITEM_EGGPLANT_SEEDS, "Eggplant Seeds"},
+    {ITEM_CARROT_SEEDS, "Carrot Seeds"},
+    {ITEM_SWEET_POTATO_SEEDS, "Sweet Potato Seeds"},
+    {ITEM_SPINACH_SEEDS, "Spinach Seeds"},
+    {ITEM_GREEN_PEPPER_SEEDS, "Green Pepper Seeds"},
+    {ITEM_MOONDROP_SEEDS, "Moondrop Seeds"},
+    {ITEM_PINK_CAT_SEEDS, "Pink Cat Seeds"},
+    {ITEM_MAGIC_RED_SEEDS, "Magic Red Seeds"},
+    {ITEM_TOY_FLOWER_SEEDS, "Toy Flower Seeds"},
+    {ITEM_ORANGE_CUP_SEEDS, "Orange Cup Seeds"},
+    {ITEM_GRASS_SEEDS, "Grass Seeds"},
+    {ITEM_FISHING_ROD, "Fishing Rod"},
+    {ITEM_FISHING_POLE, "Fishing Pole"},
+    {ITEM_TURNIP, "Turnip"},
+    {ITEM_POTATO, "Potato"},
+    {ITEM_CUCUMBER, "Cucumber"},
+    {ITEM_STRAWBERRY, "Strawberry"},
+    {ITEM_CABBAGE, "Cabbage"},
+    {ITEM_TOMATO, "Tomato"},
+    {ITEM_CORN, "Corn"},
+    {ITEM_ONION, "Onion"},
+    {ITEM_PUMPKIN, "Pumpkin"},
+    {ITEM_PINEAPPLE, "Pineapple"},
+    {ITEM_EGGPLANT, "Eggplant"},
+    {ITEM_CARROT, "Carrot"},
+    {ITEM_SWEET_POTATO, "Sweet Potato"},
+    {ITEM_SPINACH, "Spinach"},
+    {ITEM_GREEN_PEPPER, "Green Pepper"},
+    {ITEM_MOON_DROP_FLOWER, "Moon Drop Flower"},
+    {ITEM_PINK_CAT_FLOWER, "Pink Cat Flower"},
+    {ITEM_BLUE_MAGIC_RED_FLOWER, "Blue Magic Red Flower"},
+    {ITEM_RED_MAGIC_RED_FLOWER, "Red Magic Red Flower"},
+    {ITEM_TOY_FLOWER, "Toy Flower"},
+    {ITEM_APPLE, "Apple"},
+    {ITEM_BAMBOO_SHOOT, "Bamboo Shoot"},
+    {ITEM_WILD_GRAPE, "Wild Grape"},
+    {ITEM_MUSHROOM, "Mushroom"},
+    {ITEM_POISONOUS_MUSHROOM, "Poisonous Mushroom"},
+    {ITEM_TRUFFLE, "Truffle"},
+    {ITEM_BLUE_GRASS, "Blue Grass"},
+    {ITEM_RED_GRASS, "Red Grass"},
+    {ITEM_GREEN_GRASS, "Green Grass"},
+    {ITEM_MYSTRILE, "Mystrile"},
+    {ITEM_ORICHALCUM, "Orichalcum"},
+    {ITEM_ADAMANTITE, "Adamantite"},
+    {ITEM_GOLD_ORE, "Gold Ore"},
+    {ITEM_SILVER_ORE, "Silver Ore"},
+    {ITEM_COPPER_ORE, "Copper Ore"},
+    {ITEM_ORANGE_CUP_FRUIT_EDIBLE, "Orange Cup Fruit"},
+    {ITEM_EGG, "Egg"},
+    {ITEM_SPA_BOILED_EGG, "Spa Boiled Egg"},
+    {ITEM_MAYONNAISE_S, "Small Mayonnaise"},
+    {ITEM_MAYONNAISE_M, "Medium Mayonnaise"},
+    {ITEM_MAYONNAISE_L, "Large Mayonnaise"},
+    {ITEM_MILK_S, "Small Milk"},
+    {ITEM_MILK_M, "Medium Milk"},
+    {ITEM_MILK_L, "Large Milk"},
+    {ITEM_CHEESE_S, "Small Cheese"},
+    {ITEM_CHEESE_M, "Medium Cheese"},
+    {ITEM_CHEESE_L, "Large Cheese"},
+    {ITEM_WOOL_S, "Small Wool"},
+    {ITEM_WOOL_M, "Medium Wool"},
+    {ITEM_WOOL_L, "Large Wool"},
+    {ITEM_YARN_BALL_S, "Small Yarn Ball"},
+    {ITEM_YARN_BALL_M, "Medium Yarn Ball"},
+    {ITEM_YARN_BALL_L, "Large Yarn Ball"},
+    {ITEM_HONEY, "Honey"},
+    {ITEM_SUGDW_APPLE, "Sugdw Apple"},
+    {ITEM_RICE_BALL, "Rice Ball"},
+    {ITEM_BREAD, "Bread"},
+    {ITEM_BODIGIZER, "Bodigizer"},
+    {ITEM_BODIGIZER_XL, "Bodigizer XL"},
+    {ITEM_TURBOJOLT, "Turbojolt"},
+    {ITEM_TURBOJOLT_XL, "Turbojolt XL"},
+    {ITEM_WINE, "Wine"},
+    {ITEM_GRAPE_JUICE, "Grape Juice"},
+    {ITEM_LARGE_FISH, "Large Fish"},
+    {ITEM_MEDIUM_FISH, "Medium Fish"},
+    {ITEM_SMALL_FISH, "Small Fish"},
+    {ITEM_OIL, "Oil"},
+    {ITEM_FLOUR, "Flour"},
+    {ITEM_CURRY_POWDER, "Curry Powder"},
+    {ITEM_VEGGIE_PANCAKE, "Veggie Pancake"},
+    {ITEM_FRIED_RICE, "Fried Rice"},
+    {ITEM_STIR_FRY, "Stir Fry"},
+    {ITEM_MISO_SOUP, "Miso Soup"},
+    {ITEM_STEW, "Stew"},
+    {ITEM_CURRY, "Curry"},
+    {ITEM_SALAD, "Salad"},
+    {ITEM_FRUIT_JUICE, "Fruit Juice"},
+    {ITEM_VEGETABLE_JUICE, "Vegetable Juice"},
+    {ITEM_MIXED_JUICE, "Mixed Juice"},
+    {ITEM_SANDWICH, "Sandwich"},
+    {ITEM_PICKLED_TURNIPS, "Pickled Turnips"},
+    {ITEM_FRIES, "Fries"},
+    {ITEM_PICKLES, "Pickles"},
+    {ITEM_STRAWBERRY_JAM, "Strawberry Jam"},
+    {ITEM_STRAWBERRY_MILK, "Strawberry Milk"},
+    {ITEM_TOMATO_JUICE, "Tomato Juice"},
+    {ITEM_POPCORN, "Popcorn"},
+    {ITEM_PUMPKIN_PUDDING, "Pumpkin Pudding"},
+    {ITEM_HAPPY_EGGPLANT, "Happy Eggplant"},
+    {ITEM_SWEET_POTATO_DISH, "Sweet Potato Dish"},
+    {ITEM_ROASTED_POTATOES, "Roasted Potatoes"},
+    {ITEM_GREENS, "Greens"},
+    {ITEM_SCRAMBLED_EGGS, "Scrambled Eggs"},
+    {ITEM_OMELET, "Omelet"},
+    {ITEM_BOILED_EGG, "Boiled Egg"},
+    {ITEM_HOT_MILK, "Hot Milk"},
+    {ITEM_BUTTER, "Butter"},
+    {ITEM_CHEESECAKE, "Cheesecake"},
+    {ITEM_CHEESE_FONDUE, "Cheese Fondue"},
+    {ITEM_APPLE_JAM, "Apple Jam"},
+    {ITEM_APPLE_PIE, "Apple Pie"},
+    {ITEM_BAMBOO_RICE, "Bamboo Rice"},
+    {ITEM_MUSHROOM_RICE, "Mushroom Rice"},
+    {ITEM_TRUFFLE_RICE, "Truffle Rice"},
+    {ITEM_GRAPE_JAM, "Grape Jam"},
+    {ITEM_SUSHI, "Sushi"},
+    {ITEM_CHIRASHI_SUSHI, "Chirashi Sushi"},
+    {ITEM_JAM_BUN, "Jam Bun"},
+    {ITEM_RAISIN_BREAD, "Raisin Bread"},
+    {ITEM_DINNER_ROLL, "Dinner Roll"},
+    {ITEM_SASHIMI, "Sashimi"},
+    {ITEM_GRILLED_FISH, "Grilled Fish"},
+    {ITEM_PIZZA, "Pizza"},
+    {ITEM_PASTA, "Pasta"},
+    {ITEM_NOODLES, "Noodles"},
+    {ITEM_CURRY_NOODLES, "Curry Noodles"},
+    {ITEM_TEMPURA_NOODLES, "Tempura Noodles"},
+    {ITEM_FRIED_NOODLES, "Fried Noodles"},
+    {ITEM_TEMPURA, "Tempura"},
+    {ITEM_COOKIE, "Cookie"},
+    {ITEM_ICE_CREAM, "Ice Cream"},
+    {ITEM_CAKE, "Cake"},
+    {ITEM_FOOD_FIASCO, "Food Fiasco"},
+    {ITEM_MILK_G, "Golden Milk"},
+    {ITEM_CHEESE_G, "Golden Cheese"},
+    {ITEM_MAYONNAISE_G, "Golden Mayonnaise"},
+    {ITEM_YARN_G, "Golden Yarn"},
+    {ITEM_WOOL_G, "Golden Wool"},
+    {ITEM_GOLDEN_EGG, "Golden Egg"},
+    {ITEM_CHOCOLATE, "Chocolate"},
+    {ITEM_CHOCOLATE_COOKIES, "Chocolate Cookies"},
+    {ITEM_CHOCOLATE_CAKE, "Chocolate Cake"},
+    {ITEM_BRACELET, "Bracelet"},
+    {ITEM_NECKLACE, "Necklace"},
+    {ITEM_EARRINGS, "Earrings"},
+    {ITEM_RELAXATION_TEA_LEAVES, "Relaxation Tea Leaves"},
+    {ITEM_RELAXATION_TEA, "Relaxation Tea"},
+    {ITEM_FRUIT_LATTE, "Fruit Latte"},
+    {ITEM_VEGGIE_LATTE, "Veggie Latte"},
+    {ITEM_MIXED_LATTE, "Mixed Latte"},
+    {ITEM_PERFUME, "Perfume"},
+    {ITEM_SPRING_SEEDS, "Spring Seeds"},
+    {ITEM_SUMMER_SEEDS, "Summer Seeds"},
+    {ITEM_KETCHUP, "Ketchup"},
+    {ITEM_RICE_OMELET, "Rice Omelet"},
+};
+#define TRAINER_ITEMS ((int)(sizeof(trainer_items) / sizeof(trainer_items[0])))
+static const char *const trainer_people[CHARACTER_COUNT] = {
+    [CHARACTER_JEFF] = "Jeff", [CHARACTER_SASHA] = "Sasha", [CHARACTER_KAREN] = "Karen",
+    [CHARACTER_SAIBARA] = "Saibara", [CHARACTER_GRAY] = "Gray", [CHARACTER_DOUG] = "Doug",
+    [CHARACTER_ANN] = "Ann", [CHARACTER_DOCTOR] = "Doctor", [CHARACTER_ELLI] = "Elli",
+    [CHARACTER_PASTOR_CARTER] = "Pastor Carter", [CHARACTER_CLIFF] = "Cliff", [CHARACTER_BASIL] = "Basil",
+    [CHARACTER_ANNA] = "Anna", [CHARACTER_MARY] = "Mary", [CHARACTER_BARLEY] = "Barley",
+    [CHARACTER_MAY] = "May", [CHARACTER_MAYOR_THOMAS] = "Mayor Thomas", [CHARACTER_LILLIA] = "Lillia",
+    [CHARACTER_RICK] = "Rick", [CHARACTER_POPURI] = "Popuri", [CHARACTER_DUKE] = "Duke",
+    [CHARACTER_MANNA] = "Manna", [CHARACTER_ELLEN] = "Ellen", [CHARACTER_GOTZ] = "Gotz",
+    [CHARACTER_KAI] = "Kai", [CHARACTER_HARRIS] = "Harris", [CHARACTER_KANO] = "Kano",
+    [CHARACTER_GOURMET] = "Gourmet", [CHARACTER_LOUIS] = "Louis", [CHARACTER_GREG] = "Greg",
+    [CHARACTER_STU] = "Stu", [CHARACTER_WON] = "Won",
+};
+/* The affection from which heart.c shows each heart level. */
+static const u16 trainer_hearts[] = {0, 5000, 20000, 30000, 40000, 50000, 60000};
 static int trainer_page, trainer_pending, trainer_naming;
+static int trainer_on[TRAINER_TOGGLES];
+static int trainer_item, trainer_amount = 1, trainer_person = CHARACTER_KAREN, trainer_season, trainer_day;
+static int trainer_jump;         /* the days to jump over once the night runs */
+static int trainer_horse_sprite; /* the horse's kind changed: load its sprite once the menu has closed */
+static FarmZone trainer_zone;
 static u16 trainer_name[NAME_LENGTH];
 static const char *trainer_message;
+
+/* Turn a farm tool into its kind's best one (items.h numbers them), charged to its full level. */
+static void trainer_best_tool(FarmStoredItem *tool)
+{
+    s16 old = tool->id;
+
+    if (old < ITEM_SICKLE || old > ITEM_MYSTRILE_WATERING_CAN)
+        return;
+    tool->id = old + 4 - (old - 1) % 5;
+    tool->modifier = 4;
+    if (tool->id == ITEM_MYSTRILE_WATERING_CAN)
+        tool->count = 100;
+    picture_match_carried(old);
+    picture_match_carried(tool->id);
+}
 
 static const char *trainer_player(int action)
 {
@@ -512,6 +778,11 @@ static const char *trainer_player(int action)
     case 2:
         for (int i = 0; i < PLAYER_TOOL_KINDS; ++i)
             player->toolExp[i] = 0xFFFF;
+        trainer_best_tool(&player->held[HELD_TOOL]);
+        for (int i = 0; i < PLAYER_BAG_SLOTS; ++i)
+            trainer_best_tool(&player->tools[i]);
+        for (int i = 0; i < ITEM_STORE_SLOTS; ++i)
+            trainer_best_tool(&game_state.progress.estate.toolboxItems[i]);
         break;
     case 3:
         for (int i = 0; i < CHARACTER_COUNT; ++i) {
@@ -519,7 +790,30 @@ static const char *trainer_player(int action)
             game_state.villagers[i].affection = 0xFFFF;
         }
         break;
+    case 4:
+        player->stamina = player->maxStamina = 255;
+        break;
     }
+    return "Done";
+}
+
+static const char *trainer_give(int action)
+{
+    FarmPlayer *player = &game_state.player;
+    s16 id = trainer_items[trainer_item].id;
+    /* as event_item_store: a farm tool's modifier is its level, and seeds go with the tools */
+    int tool = id <= ITEM_MYSTRILE_WATERING_CAN;
+    FarmStoredItem *table = item_picture_row(id) == PICTURE_ROW_TOOL ? player->tools : player->items;
+    FarmStoredItem item;
+
+    (void)action;
+    stored_item_set(&item, id, tool ? (id - 1) % 5 : 0, stored_item_stackable(id) ? trainer_amount : 1);
+    if (tool && id >= ITEM_WATERING_CAN)
+        item.count = 100;
+    if (!stored_item_table_fits(table, player->itemSlots, &item))
+        return "No room left";
+    stored_item_table_put(table, player->itemSlots, &item, STORED_ITEM_STACK_MAX + 1);
+    picture_match_carried(id);
     return "Done";
 }
 
@@ -579,7 +873,38 @@ static const char *trainer_animals(int action)
                 animal->actor.kind = action ? ITEM_CHICKEN : ITEM_CHICK;
         }
     }
+    FarmActor *horse = &game_state.animals.horse.actor;
+    if (horse->kind != ITEM_NOTHING && action < 3 && !(horse->flags & (ACTOR_FLAG_HELD | ACTOR_FLAG_IN_EVENT)) &&
+        !(game_state.player.stateFlags & PLAYER_FLAG_RIDING)) {
+        ++changed;
+        if (action == 2) {
+            horse->affection = 255;
+        } else { /* as horse_set_flags; a pony grows up a year after its date */
+            const u32 adult = ACTOR_FLAG_ADULT | ACTOR_FLAG_ADULT_SPRITE;
+
+            horse->kind = action ? ITEM_HORSE : ITEM_PONY;
+            horse->flags = action ? horse->flags | adult : horse->flags & ~adult;
+            if (!action)
+                horse->date = game_state.progress.clock.date;
+            trainer_horse_sprite = 1;
+        }
+    }
     return changed ? "Done" : action == 4 ? "No pregnant animal" : "No animal to change";
+}
+
+static const char *trainer_helpers(int action)
+{
+    FarmPet *dog = &game_state.animals.dog;
+
+    if (action == 0) {
+        for (int i = 0; i < HELPER_COUNT; ++i)
+            game_state.helpers[i].actor.affection = 255;
+    } else {
+        if (dog->actor.kind == ITEM_NOTHING)
+            return "No dog yet";
+        dog->actor.affection = dog->training = 255;
+    }
+    return "Done";
 }
 
 static const char *trainer_farm(int action)
@@ -620,10 +945,6 @@ static const char *trainer_farm(int action)
 
 static const char *trainer_time(int action)
 {
-    if (action == 1) {
-        game_state.world.weatherTomorrow = (game_state.world.weatherTomorrow + 1) % 5;
-        return NULL;
-    }
     if (action == 0 && game_state.progress.clock.time.hm.hour == 5)
         return "Not before 6:00"; /* the new day starts there, and only sleep runs the night */
     if (action == 2 && (game_state.player.stateFlags & PLAYER_FLAG_RIDING))
@@ -634,11 +955,161 @@ static const char *trainer_time(int action)
     return NULL;
 }
 
+/* The night runs on from the day before the chosen one, so that morning comes as any other. */
+static const char *trainer_date(int action)
+{
+    FarmDate *date = &game_state.progress.clock.date;
+    int days = trainer_season * DAYS_PER_SEASON + trainer_day - date->season * DAYS_PER_SEASON - date->day;
+
+    (void)action;
+    if (game_state.progress.clock.time.hm.hour == 5)
+        return "Not before 6:00";
+    const char *refused = trainer_time(2);
+    if (!refused)
+        trainer_jump = (days > 0 ? days : days + SEASONS_PER_YEAR * DAYS_PER_SEASON) - 1;
+    return refused;
+}
+
+/* Called on a black screen, before the sleeping clock reaches the morning. */
+static void trainer_jump_days(void)
+{
+    FarmDate *date = &game_state.progress.clock.date;
+    int season = date->season, day = date->season * DAYS_PER_SEASON + date->day + trainer_jump;
+
+    date->weekday = (date->weekday + trainer_jump) % DAYS_PER_WEEK;
+    trainer_jump = 0;
+    for (int crossed = day / DAYS_PER_SEASON - season; crossed > 0; --crossed)
+        estate_ledger_roll();
+    if (day >= SEASONS_PER_YEAR * DAYS_PER_SEASON) {
+        day -= SEASONS_PER_YEAR * DAYS_PER_SEASON;
+        date->year += date->year < MAX_YEAR;
+        event_flag_set(EVENT_FLAG_FIRST_YEAR, 0);
+    }
+    date->season = day / DAYS_PER_SEASON;
+    date->day = day % DAYS_PER_SEASON;
+    if (date->season != season) {
+        farm_actions_clear(1);
+        estate_season_refresh();
+    }
+    game_state.world.weatherTomorrow = 0; /* the weather rolled for the old season may not exist in this one */
+}
+
+/* Each place, and where the game's own way into it puts the player. The farm is the last. */
+enum { TRAINER_GO_MINE = 4, TRAINER_GO_TOWN = 5, TRAINER_GO_FARM = 10 };
+static const char *trainer_go(int action)
+{
+    static const struct {
+        u16 scene;
+        ZonePoint entry;
+    } places[] = {
+        {HOUSE_SCENE_BASE, {1377, 0, -842}}, {0x34, {2749, 0, -4400}}, {0x48, {-3299, -349, 10280}},
+        {BEACH_SCENE_BASE, {-7486, 0, 786}}, {0xF5, {1862, 0, -13}},
+        {0x28, {-2324, 0, 210}}, {0x28, {2410, 0, 353}}, {0x30, {-630, 0, -78}},
+        {0x2C, {1303, 0, -1826}}, {0x1C, {-3200, 0, -456}}, {0, {0, 0, 0}}
+    };
+    static const ZonePoint larger_houses[] = {{3035, 0, -842}, {2855, 0, 850}};
+    s16 map = farm_area.mode.place.value, level = game_state.progress.estate.houseLevel;
+
+    if (game_state.player.stateFlags & PLAYER_FLAG_RIDING)
+        return "Not on the horse";
+    if (map == PLACE_MINE || map == PLACE_MINE_43)
+        return "Leave the mine first"; /* scene_resolve_selection keeps its own way out */
+    if (event_flag_get(EVENT_FLAG_WEATHER_STORM) == 1 || event_flag_get(EVENT_FLAG_WEATHER_BLIZZARD) == 1)
+        return "Not in a storm"; /* as every door */
+    memset(&trainer_zone, 0, sizeof(trainer_zone));
+    trainer_zone.id = places[action].scene;
+    if (action > 0 && action != TRAINER_GO_MINE && action != TRAINER_GO_FARM)
+        trainer_zone.id += game_state.progress.clock.date.season;
+    trainer_zone.facing = 999;
+    trainer_zone.event = ZONE_EVENT_NONE;
+    trainer_zone.entry = action == 0 && level > 0 ? larger_houses[level > 1] : places[action].entry;
+    trainer_pending = TRAINER_GO;
+    page = VANILLA_CLOSED;
+    vbtn_status_close();
+    return NULL;
+}
+
+static const char *trainer_go_town(int action)
+{
+    return trainer_go(action + TRAINER_GO_TOWN);
+}
+
+/* The farm has a picture only for the buildings in the carpenter's order, so they come in that
+ * order, by what the game itself runs on the morning they are ready. */
+static const char *trainer_build(int all)
+{
+    FarmEstate *estate = &game_state.progress.estate;
+    const char *refused;
+    VECTOR door;
+
+    if (event_flag_get(EVENT_FLAG_GREENHOUSE_LEVEL_1) == 1)
+        return "All are built";
+    refused = trainer_go(TRAINER_GO_FARM);
+    if (refused)
+        return refused;
+    do {
+        /* the other orders' days, which the morning counts down too */
+        estate->orderTimer += estate->orderTimer != 0;
+        estate->rucksackTimer += estate->rucksackTimer != 0;
+        estate->stampTimer = 0;
+        event_flag_set(EVENT_FLAG_BUILD_IN_PROGRESS, 1);
+        milestone_tick();
+    } while (all && event_flag_get(EVENT_FLAG_GREENHOUSE_LEVEL_1) != 1);
+    milestone_refresh();
+    house_door_position(&door);
+    trainer_zone.entry.x = door.vx;
+    trainer_zone.entry.z = door.vz;
+    return NULL;
+}
+
+static const char *trainer_buildings(int action)
+{
+    FarmEstate *estate = &game_state.progress.estate;
+    FarmPlayer *player = &game_state.player;
+    s16 order = estate->carpenterOrder;
+
+    switch (action) {
+    case 0:
+    case 1:
+        return trainer_build(action);
+    case 2: /* the orders for the mayonnaise, cheese and yarn makers, as when they are ready */
+        if (estate->coopLevel == 0)
+            return "No large coop yet";
+        for (int i = 0; i < (estate->barnLevel ? 3 : 1); ++i) {
+            estate->carpenterOrder = ITEM_MAYONNAISE_MAKER + i;
+            milestone_status_query(ORDER_STATUS_APPLY);
+        }
+        estate->carpenterOrder = order;
+        break;
+    case 3:
+        if (player->rucksackLevel >= 2)
+            return "It is the largest";
+        player->itemSlots = 2 << ++player->rucksackLevel;
+        milestone_refresh();
+        break;
+    case 4:
+        estate->utensils = 0xFF;
+        for (int i = EVENT_FLAG_UTENSIL_DUE_KNIFE; i <= EVENT_FLAG_UTENSIL_DUE_SEASONING_SET; ++i)
+            event_flag_set(i, 0);
+        break;
+    }
+    return "Done";
+}
+
 static void trainer_run_pending(void)
 {
+    if (trainer_horse_sprite) {
+        trainer_horse_sprite = 0;
+        horse_load_sprite();
+    }
     if (trainer_pending == TRAINER_SKIP_HOUR) {
         clock_fast_forward_unflagged(60);
-    } else { /* what the bed does when the player lies down */
+    } else if (trainer_pending == TRAINER_GO) { /* what player_zone_action does at an exit */
+        current_zone = &trainer_zone;
+        farm_area.mode.eventMode = FARM_MODE_EXIT_LOAD;
+        game_state.player.stateFlags |= PLAYER_FLAG_SCENE_CHANGE;
+        player_reset_pose();
+    } else if (trainer_pending == TRAINER_SLEEP) { /* what the bed does when the player lies down */
         farm_area.mode.eventMode = FARM_MODE_SLEEP;
         fade_start_out(30, 0, 2);
         sound_fade_out(30);
@@ -648,9 +1119,43 @@ static void trainer_run_pending(void)
     trainer_pending = TRAINER_NONE;
 }
 
+/* What stays on, each frame of the farm. */
+static void trainer_tick(void)
+{
+    FarmPlayer *player = &game_state.player;
+
+    if (trainer_jump && clock_is_pending())
+        trainer_jump_days();
+    if (trainer_on[TRAINER_ENERGY]) {
+        player->stamina = player->maxStamina;
+        player->fatigue = 0;
+    }
+    if (trainer_on[TRAINER_STOP_TIME] && !clock_is_pending())
+        game_state.system.clockFrames = 0;
+}
+
+/* The player's step of the frame, and the same again to walk faster, so that each half stops at
+ * walls and exits. */
+void vbtn_trainer_walk(void)
+{
+    FarmPlayer *player = &game_state.player;
+    s32 x = player->velocity[0], z = player->velocity[2];
+
+    player_update_position();
+    if (trainer_on[TRAINER_FAST] && (x || z) &&
+        !(player->stateFlags & (PLAYER_FLAG_AIRBORNE | PLAYER_FLAG_AUTO_WALK | PLAYER_FLAG_NO_INPUT |
+                                PLAYER_FLAG_SCRIPTED | PLAYER_FLAG_RIDING | PLAYER_FLAG_SCENE_CHANGE)) &&
+        !farm_zone_find(&farm_area.mode.script, &player->position, 0)) {
+        player->velocity[0] = x;
+        player->velocity[2] = z;
+        player_update_position();
+    }
+}
+
 static const char *trainer_new_animal(int action)
 {
-    if (action == 2 ? !farm_chicken_find_free() : !livestock_find_free())
+    if (action > 2 ? game_state.animals.horse.actor.kind != ITEM_NOTHING
+                   : action == 2 ? !farm_chicken_find_free() : !livestock_find_free())
         return "No room left";
     trainer_naming = 1;
     name_entry_reset();
@@ -671,19 +1176,98 @@ static void trainer_name_step(void)
 
         if (animal)
             memcpy(animal->name, trainer_name, sizeof(trainer_name));
+        trainer_horse_sprite |= row > 2;
         trainer_message = animal ? "Done" : "No room left";
     }
 }
 
-static void trainer_draw(int esc)
+static const char *trainer_number(int number)
+{
+    static char text[8];
+    char *at = text + sizeof(text) - 1;
+
+    do
+        *--at = '0' + number % 10;
+    while (number /= 10);
+    return at;
+}
+
+static int trainer_turn(int value, int count, int step)
+{
+    return ((value + step) % count + count) % count;
+}
+
+static int trainer_heart_level(u16 affection)
+{
+    int level = 6;
+
+    while (affection < trainer_hearts[level])
+        --level;
+    return level;
+}
+
+/* The value a row of this page shows, changed by `step` first; NULL when the row is an action. */
+static const char *trainer_value(int which, int step)
 {
     static const char *const weather[] = {"Sunny", "Rain", "Snow", "Storm", "Blizzard"};
+    static const char *const seasons[] = {"Spring", "Summer", "Fall", "Winter"};
+    FarmVillager *person = &game_state.villagers[trainer_person];
+    int level, girl;
+
+    switch (trainer_page * 8 + which) {
+    case TRAINER_ALWAYS * 8 + TRAINER_ENERGY:
+    case TRAINER_ALWAYS * 8 + TRAINER_STOP_TIME:
+    case TRAINER_ALWAYS * 8 + TRAINER_FAST:
+        trainer_on[which] ^= step != 0;
+        return trainer_on[which] ? "On" : "Off";
+    case TRAINER_ITEM * 8:
+        trainer_item = trainer_turn(trainer_item, TRAINER_ITEMS, step);
+        return trainer_items[trainer_item].name;
+    case TRAINER_ITEM * 8 + 1:
+        trainer_amount = trainer_turn(trainer_amount - 1, STORED_ITEM_STACK_MAX, step) + 1;
+        return trainer_number(trainer_amount);
+    case TRAINER_PEOPLE * 8:
+        for (; step; step += step > 0 ? -1 : 1)
+            do
+                trainer_person = trainer_turn(trainer_person, CHARACTER_COUNT, step > 0 ? 1 : -1);
+            while (!trainer_people[trainer_person]);
+        return trainer_people[trainer_person];
+    case TRAINER_PEOPLE * 8 + 1:
+        level = person->friendship + step * 5;
+        person->friendship = level < 0 ? 0 : level > FRIENDSHIP_MAX ? FRIENDSHIP_MAX : level;
+        return trainer_number(person->friendship);
+    case TRAINER_PEOPLE * 8 + 2:
+        girl = trainer_person == CHARACTER_KAREN || trainer_person == CHARACTER_ANN ||
+               trainer_person == CHARACTER_ELLI || trainer_person == CHARACTER_MARY ||
+               trainer_person == CHARACTER_POPURI;
+        if (!girl)
+            return "None";
+        level = trainer_heart_level(person->affection) + step;
+        if (step)
+            person->affection = trainer_hearts[level < 0 ? 0 : level > 6 ? 6 : level];
+        return trainer_number(trainer_heart_level(person->affection));
+    case TRAINER_TIME * 8 + 1:
+        game_state.world.weatherTomorrow = trainer_turn(game_state.world.weatherTomorrow, 5, step);
+        return weather[game_state.world.weatherTomorrow];
+    case TRAINER_DATE * 8:
+        trainer_season = trainer_turn(trainer_season, SEASONS_PER_YEAR, step);
+        return seasons[trainer_season];
+    case TRAINER_DATE * 8 + 1:
+        trainer_day = trainer_turn(trainer_day, DAYS_PER_SEASON, step);
+        return trainer_number(trainer_day + 1);
+    }
+    return NULL;
+}
+
+static void trainer_draw(int esc)
+{
     static const char *(*const actions[])(int) = {
-        trainer_player, trainer_new_animal, trainer_animals, trainer_farm, trainer_time
+        trainer_player, NULL, trainer_give, NULL, trainer_new_animal, trainer_animals,
+        trainer_helpers, trainer_farm, trainer_buildings, trainer_time, trainer_date, trainer_go, trainer_go_town
     };
     u32 pressed = input_pad1->pressed, triggered = input_pad1->triggered;
     u_long *ot = current_frame->otTags[0];
-    int count = 0;
+    int count = 0, step = 0;
 
     if (trainer_naming) {
         trainer_name_step();
@@ -698,10 +1282,15 @@ static void trainer_draw(int esc)
         trainer_message = NULL;
         return;
     }
-    if (triggered & (PAD_LEFT | PAD_RIGHT)) {
-        trainer_page = (trainer_page + ((triggered & PAD_RIGHT) ? 1 : TRAINER_PAGES - 1)) % TRAINER_PAGES;
+    int value = trainer_value(row, 0) != NULL;
+    if (triggered & (PAD_L1 | PAD_R1 | (value ? 0 : PAD_LEFT | PAD_RIGHT))) {
+        trainer_page = trainer_turn(trainer_page, TRAINER_PAGES, (triggered & (PAD_RIGHT | PAD_R1)) ? 1 : -1);
         row = 0;
         trainer_message = NULL;
+        if (trainer_page == TRAINER_DATE) {
+            trainer_season = game_state.progress.clock.date.season;
+            trainer_day = game_state.progress.clock.date.day;
+        }
         sound_play(SOUND_MENU_CURSOR);
         return;
     }
@@ -709,6 +1298,14 @@ static void trainer_draw(int esc)
         row = (row + count + ((triggered & PAD_DOWN) ? 1 : -1)) % count;
         trainer_message = NULL;
         sound_play(SOUND_MENU_CURSOR);
+    } else if (value) {
+        step = (triggered & PAD_LEFT) ? -1 : (triggered & PAD_L2) ? -10 : (triggered & PAD_R2) ? 10 :
+               (triggered & PAD_RIGHT) || (pressed & PAD_CROSS) ? 1 : 0;
+        if (step) {
+            trainer_value(row, step);
+            trainer_message = NULL;
+            sound_play(SOUND_MENU_CURSOR);
+        }
     } else if (pressed & PAD_CROSS) {
         sound_play(SOUND_MENU_CONFIRM);
         trainer_message = actions[trainer_page](row);
@@ -721,12 +1318,15 @@ static void trainer_draw(int esc)
     window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
     ot += OPTIONS_LAYER_TEXT;
     vbtn_text_label(ot, title, 160 - (s16)strlen(title) * 4, 35);
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count; ++i) {
+        const char *text = trainer_value(i, 0);
+
         vbtn_text_label(ot, trainer_pages[trainer_page].rows[i], 55, 58 + 17 * i);
-    if (trainer_page == TRAINER_TIME)
-        vbtn_text_label(ot, weather[game_state.world.weatherTomorrow % 5], 174, 75);
-    vbtn_text_label(ot, "Left Right: Change Page", 43, 168);
-    vbtn_text_label(ot, "Cross: Select", 43, 180);
+        if (text) /* an item's name needs more than the right half */
+            vbtn_text_label(ot, text, trainer_page == TRAINER_ITEM && i == 0 ? 95 : 174, 58 + 17 * i);
+    }
+    vbtn_text_label(ot, "L1 R1: Change Page", 43, 168);
+    vbtn_text_label(ot, trainer_value(row, 0) ? "Left Right: Change Value" : "Cross: Select", 43, 180);
     vbtn_text_label(ot, "Circle: Go Back", 43, 192);
     if (trainer_message)
         vbtn_text_label(ot, trainer_message, 43, 205);
@@ -743,10 +1343,13 @@ void vbtn_farm_settings_tick(void)
     int esc = held && !escape_held;
     escape_held = held;
     escape_pressed = esc;
+#ifdef VBTN_MOD_TRAINER
+    trainer_tick();
+#endif
 
     if (page == VANILLA_CLOSED) {
 #ifdef VBTN_MOD_TRAINER
-        esc |= trainer_pending;
+        esc |= trainer_pending | trainer_horse_sprite;
 #endif
         if (!esc || farm_area.mode.view != FARM_VIEW_NORMAL ||
             farm_area.mode.eventMode != FARM_MODE_IDLE ||
@@ -759,7 +1362,7 @@ void vbtn_farm_settings_tick(void)
                                       GLOBAL_FLAG_INPUT_REPLAY)))
             return;
 #ifdef VBTN_MOD_TRAINER
-        if (trainer_pending) {
+        if (trainer_pending || trainer_horse_sprite) {
             trainer_run_pending();
             return;
         }

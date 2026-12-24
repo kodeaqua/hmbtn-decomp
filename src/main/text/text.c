@@ -31,6 +31,9 @@
 #include "ui_icons.h"
 #include "villager.h"
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "event_flags.h"
+#endif
 /* Textured sprite primitive. */
 typedef struct Sprt
 {
@@ -696,6 +699,14 @@ static TextWindowResult text_window_frame(u_long *ot, u16 *text, s16 x, s16 y, s
     {
         held = input_pad1->held;
         pressed = input_pad1->pressed;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        /* A skipped event turns its own pages. A choice list reads the pad, not these. */
+        extern int vbtn_skip_on(void);
+        if (vbtn_skip_on() && event_flag_get(EVENT_FLAG_REQUEST_BUSY) == 1)
+        {
+            held = pressed = PAD_CROSS;
+        }
+#endif
     }
     else
     {

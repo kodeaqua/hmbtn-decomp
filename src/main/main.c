@@ -79,6 +79,7 @@ s32 main_scene;
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 void vbtn_motion_begin(int scene);
 void vbtn_motion_capture(int on);
+void vbtn_skip_set(int on);
 #endif
 /* The main loop runs while this is 1; main_request_scene clears it to end the loop. */
 s32 main_loop_running;
@@ -472,6 +473,9 @@ static void main_set_debug_mode(s32 scene) {
 /* Make `scene` the next scene and end the main loop. */
 void main_request_scene(s32 scene) {
     s32 previous = main_scene;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    vbtn_skip_set(0); /* a minigame, a save or the title is not part of the skipped event */
+#endif
     main_loop_running = 0;
     main_scene = scene;
     main_previous_scene = previous;

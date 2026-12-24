@@ -39,6 +39,11 @@
 #include "weather.h"
 #include "scene_view.h"
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "main.h"
+#include "pad.h"
+#include "shop_page.h"
+#endif
 static s32 zone_action_result;
 static u32 player_unused_80128B64;
 
@@ -88,6 +93,44 @@ void farm_mode_tick(void) {
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#define SKIP_IDLE_FRAMES 15
+
+/* Start skips an event while the player only watches it: the host runs the frames without
+ * waiting and the text turns its own pages (text_window_frame), so everything the event does
+ * still happens. It ends where the player is asked something or can move, at any other button,
+ * and once no event has followed for SKIP_IDLE_FRAMES frames. */
+static void event_skip_tick(void)
+{
+    extern int vbtn_skip_on(void);
+    extern void vbtn_skip_set(int on);
+    static s32 idle;
+    const FarmState *state = &game_state;
+    u32 phase = menu_get_phase();
+    s32 asks = (phase >= TEXT_WINDOW_CHOICE_LIST_2 && phase <= TEXT_WINDOW_CHOICE_LIST_4) ||
+               shop_dialogue_current() != 0 || shop_menu_idle() == 0 ||
+               (state->globalFlags & (GLOBAL_FLAG_MENU_OPEN | GLOBAL_FLAG_DEMO_START |
+                                      GLOBAL_FLAG_INPUT_REPLAY)) != 0;
+    s32 watches = event_flag_get(EVENT_FLAG_REQUEST_BUSY) == 1 &&
+                  ((state->player.stateFlags & (PLAYER_FLAG_NO_INPUT | PLAYER_FLAG_SCRIPTED |
+                                                PLAYER_FLAG_AUTO_WALK | PLAYER_FLAG_SCENE_CHANGE)) != 0 ||
+                   (state->globalFlags & GLOBAL_FLAG_PAUSED) != 0 ||
+                   farm_area.mode.eventMode != FARM_MODE_IDLE || fade_is_settled() == 0);
+
+    idle = watches ? 0 : idle + 1;
+    if (vbtn_skip_on())
+    {
+        if (asks || (input_pad1->pressed & ~PAD_START) != 0 || idle > SKIP_IDLE_FRAMES)
+        {
+            vbtn_skip_set(0);
+        }
+    }
+    else if (watches && !asks && input_pad1->pressed == PAD_START)
+    {
+        vbtn_skip_set(1);
+    }
+}
+#endif
 /* Run one frame of the farm's subsystems, in order. */
 void farm_run_frame_subsystems(void)
 {
@@ -102,6 +145,7 @@ void farm_run_frame_subsystems(void)
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     extern void vbtn_farm_settings_tick(void);
     vbtn_farm_settings_tick();
+    event_skip_tick();
 #endif
     item_storage_reset();
     mine_update_transition();
@@ -118,7 +162,16 @@ void farm_run_frame_subsystems(void)
     SCRATCHPAD_STACK_ENTER();
     if (zone_action_result == 2)
     {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#ifdef VBTN_MOD_TRAINER
+        extern void vbtn_trainer_walk(void);
+        vbtn_trainer_walk();
+#else
         player_update_position();
+#endif
+#else
+        player_update_position();
+#endif
     }
     else
     {
