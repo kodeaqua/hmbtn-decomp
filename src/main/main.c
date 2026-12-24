@@ -80,6 +80,38 @@ s32 main_scene;
 void vbtn_motion_begin(int scene);
 void vbtn_motion_capture(int on);
 void vbtn_skip_set(int on);
+#include "prim.h"
+#define SKIP_FADE_FRAMES 10
+static s32 event_skipping, skip_fade;
+
+/* Skip the event being watched, or show it again: the picture fades to black before the host runs
+ * the frames unseen, and comes back out of black after them. */
+void event_skip_set(s32 on) {
+    event_skipping = on;
+    if (!on) {
+        vbtn_skip_set(0);
+    }
+}
+
+s32 event_skip_on(void) {
+    return event_skipping;
+}
+
+/* One frame of that fade, over everything the frame draws. */
+static void skip_fade_frame(void) {
+    if (event_skipping) {
+        skip_fade += skip_fade < SKIP_FADE_FRAMES;
+    } else {
+        skip_fade -= skip_fade > 0;
+    }
+    if (skip_fade == 0) {
+        return;
+    }
+    prim_add_rect_mode(active_ot, 0, 0, 320, 240, 255 * skip_fade / SKIP_FADE_FRAMES * 0x010101, 1, 2);
+    if (event_skipping && skip_fade == SKIP_FADE_FRAMES) {
+        vbtn_skip_set(1);
+    }
+}
 #endif
 /* The main loop runs while this is 1; main_request_scene clears it to end the loop. */
 s32 main_loop_running;
@@ -421,6 +453,9 @@ static void main_run_frame(void) {
             main_frame_begin();
             screen_fade_frame();
             screen_fade_step();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+            skip_fade_frame();
+#endif
             scene_frame_handler();
             game_state.frameCount += 1;
             vsync_before_draw = VSync(1);
@@ -474,7 +509,8 @@ static void main_set_debug_mode(s32 scene) {
 void main_request_scene(s32 scene) {
     s32 previous = main_scene;
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-    vbtn_skip_set(0); /* a minigame, a save or the title is not part of the skipped event */
+    event_skip_set(0); /* a minigame, a save or the title is not part of the skipped event */
+    skip_fade = 0;
 #endif
     main_loop_running = 0;
     main_scene = scene;

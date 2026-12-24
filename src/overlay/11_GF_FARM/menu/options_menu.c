@@ -1402,10 +1402,10 @@ static void vbtn_farm_settings_draw(void)
         {"Smoothing", "Sprite scaling", "Renderer"},
         {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"}
     };
-    /* More rows than fit: the list follows the cursor. The last is for the touch screen. */
+    /* More rows than fit: the list follows the cursor. The first is for the touch screen. */
     static const char *const controls[] = {
-        "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
-        "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults", "Touch buttons"
+        "Touch buttons", "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
+        "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults"
     };
     static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 3 : 4, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
                                VBTN_FIXED_DISPLAY ? 18 : 17};
@@ -1424,8 +1424,9 @@ static void vbtn_farm_settings_draw(void)
     }
 #endif
     int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
-    int first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
-    int option = page >= VANILLA_TITLE ? -1 : page == VANILLA_CONTROLS ? 20 + row : settings[page - 1][first + row];
+    int first = page == VANILLA_CONTROLS ? !VBTN_FIXED_DISPLAY :
+                VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS);
+    int option = page >= VANILLA_TITLE ? -1 : page == VANILLA_CONTROLS ? 19 + first + row : settings[page - 1][first + row];
     int confirm = pressed & PAD_CROSS;
     if (page >= VANILLA_TITLE) {
         if (dialog_ready && !dialog_closing) {
@@ -1523,15 +1524,16 @@ static void vbtn_farm_settings_draw(void)
         window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
     }
     const char *title = titles[page - 1];
-    first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
+    first = page == VANILLA_CONTROLS ? !VBTN_FIXED_DISPLAY :
+            VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS);
     vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
                     LABEL_CENTERED, pause ? 63 : 35);
     int scroll = row < 5 ? 0 : row - 4;
     for (int i = 0; i < count && i < 5; ++i) {
         s16 y = top + 17 * i;
-        int setting = page == VANILLA_CONTROLS ? 20 + scroll + i : settings[page - 1][first + scroll + i];
+        int setting = page == VANILLA_CONTROLS ? 19 + first + scroll + i : settings[page - 1][first + scroll + i];
         vbtn_text_label(&ot[OPTIONS_LAYER_TEXT],
-                        page == VANILLA_CONTROLS ? controls[scroll + i] : labels[page - 1][first + scroll + i], left, y);
+                        page == VANILLA_CONTROLS ? controls[first + scroll + i] : labels[page - 1][first + scroll + i], left, y);
         if (setting >= 0)
             vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
     }

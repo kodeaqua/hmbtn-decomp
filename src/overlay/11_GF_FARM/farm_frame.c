@@ -96,15 +96,17 @@ void farm_mode_tick(void) {
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 #define SKIP_IDLE_FRAMES 15
 
-/* Start skips an event while the player only watches it: the host runs the frames without
- * waiting and the text turns its own pages (text_window_frame), so everything the event does
- * still happens. It ends where the player is asked something or can move, at any other button,
- * and once no event has followed for SKIP_IDLE_FRAMES frames. */
+/* Start skips an event while the player only watches it: behind a black screen the host runs the
+ * frames without waiting and the text turns its own pages (text_window_frame), so everything the
+ * event does still happens. It ends where the event goes on in another place (Start skips that
+ * scene in turn), where the player is asked something or can move, at any other button, and once no
+ * event has followed for SKIP_IDLE_FRAMES frames. The arrows do not end it: a thumb may still rest
+ * on the stick. */
 static void event_skip_tick(void)
 {
-    extern int vbtn_skip_on(void);
-    extern void vbtn_skip_set(int on);
-    static s32 idle;
+    extern s32 event_skip_on(void);
+    extern void event_skip_set(s32 on);
+    static s32 idle, place;
     const FarmState *state = &game_state;
     u32 phase = menu_get_phase();
     s32 asks = (phase >= TEXT_WINDOW_CHOICE_LIST_2 && phase <= TEXT_WINDOW_CHOICE_LIST_4) ||
@@ -118,16 +120,19 @@ static void event_skip_tick(void)
                    farm_area.mode.eventMode != FARM_MODE_IDLE || fade_is_settled() == 0);
 
     idle = watches ? 0 : idle + 1;
-    if (vbtn_skip_on())
+    if (event_skip_on())
     {
-        if (asks || (input_pad1->pressed & ~PAD_START) != 0 || idle > SKIP_IDLE_FRAMES)
+        s32 moved = farm_area.mode.area != place && farm_area.mode.eventMode == FARM_MODE_IDLE;
+        if (asks || moved || (input_pad1->pressed & ~(PAD_START | PAD_ARROWS_MASK)) != 0 ||
+            idle > SKIP_IDLE_FRAMES)
         {
-            vbtn_skip_set(0);
+            event_skip_set(0);
         }
     }
-    else if (watches && !asks && input_pad1->pressed == PAD_START)
+    else if (watches && !asks && (input_pad1->pressed & ~PAD_ARROWS_MASK) == PAD_START)
     {
-        vbtn_skip_set(1);
+        place = farm_area.mode.area;
+        event_skip_set(1);
     }
 }
 #endif
