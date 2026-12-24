@@ -385,3 +385,11 @@ void farm_load_framebuffer_header(void) {
     *(FarmBlockHeader *)farm_area.mode.resourceBuffer = *(FarmBlockHeader *)buffer;
     texture_pack_load(buffer + 0x770);
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* Read the pack of resource `id` into the staging buffer, and no more. */
+void vbtn_pack_read(s32 id) {
+    u32 *offsets = &farm_pack_file_offsets[id];
+
+    afile_read_sectors(0, offsets[0], offsets[1] - offsets[0], 0, STAGING_BUFFER);
+}
+#endif

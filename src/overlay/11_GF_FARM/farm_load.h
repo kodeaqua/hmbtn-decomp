@@ -34,6 +34,9 @@ void farm_load_hook(void);
 void farm_load_item_art(s32 id);
 void farm_load_fixed_block(void);
 void farm_load_resource_id(s16 id, s16 sync);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void vbtn_pack_read(s32 id);
+#endif
 void farm_load_sector_row(s16 row);
 void farm_load_sector_group(s32 group);
 void farm_load_texture_block(void);

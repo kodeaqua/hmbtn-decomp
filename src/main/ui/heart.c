@@ -63,3 +63,10 @@ static s32 heart_level_for_villager(s32 slot) {
     }
     return 6;
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "ui_icons.h"
+/* The heart the dialogue shows for a selection slot (1..5), with its middle at (x, y). */
+void vbtn_heart_draw(u_long *ot, s32 slot, s16 x, s16 y) {
+    vbtn_icon_draw(ot, heart_level_for_villager(slot), x, y, 0x80);
+}
+#endif

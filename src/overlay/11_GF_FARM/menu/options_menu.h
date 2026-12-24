@@ -21,6 +21,10 @@ typedef struct FarmSettings {
 void options_menu_open(void);
 void options_menu_close(void);
 void options_apply_settings(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+extern const char *const vbtn_villager_names[];
+s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y);
+#endif
 
 
 #endif /* OPTIONS_MENU_H */

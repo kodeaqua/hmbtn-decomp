@@ -440,7 +440,7 @@ void options_apply_settings(void) {
 #define LABEL_CENTERED -1       /* for x: in the middle of the screen */
 #define LABEL_ENDS_AT(x) (-(x)) /* for x: the label's right edge */
 /* Draw a label unless `ot` is NULL. Returns its width in the chosen language. */
-static s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
+s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
 {
     u16 glyphs[32], *text;
     unsigned count = 0;
@@ -524,6 +524,21 @@ static void vbtn_farm_settings_draw(void);
 extern void vbtn_status_open(void (*draw)(void));
 extern void vbtn_status_close(void);
 extern void vbtn_status_close_to_title(void);
+
+/* NULL for a record without a name. */
+const char *const vbtn_villager_names[CHARACTER_COUNT] = {
+    [CHARACTER_JEFF] = "Jeff", [CHARACTER_SASHA] = "Sasha", [CHARACTER_KAREN] = "Karen",
+    [CHARACTER_SAIBARA] = "Saibara", [CHARACTER_GRAY] = "Gray", [CHARACTER_DOUG] = "Doug",
+    [CHARACTER_ANN] = "Ann", [CHARACTER_DOCTOR] = "Doctor", [CHARACTER_ELLI] = "Elli",
+    [CHARACTER_PASTOR_CARTER] = "Pastor Carter", [CHARACTER_CLIFF] = "Cliff", [CHARACTER_BASIL] = "Basil",
+    [CHARACTER_ANNA] = "Anna", [CHARACTER_MARY] = "Mary", [CHARACTER_BARLEY] = "Barley",
+    [CHARACTER_MAY] = "May", [CHARACTER_MAYOR_THOMAS] = "Mayor Thomas", [CHARACTER_LILLIA] = "Lillia",
+    [CHARACTER_RICK] = "Rick", [CHARACTER_POPURI] = "Popuri", [CHARACTER_DUKE] = "Duke",
+    [CHARACTER_MANNA] = "Manna", [CHARACTER_ELLEN] = "Ellen", [CHARACTER_GOTZ] = "Gotz",
+    [CHARACTER_KAI] = "Kai", [CHARACTER_HARRIS] = "Harris", [CHARACTER_KANO] = "Kano",
+    [CHARACTER_GOURMET] = "Gourmet", [CHARACTER_LOUIS] = "Louis", [CHARACTER_GREG] = "Greg",
+    [CHARACTER_STU] = "Stu", [CHARACTER_WON] = "Won",
+};
 
 #ifdef VBTN_MOD_TRAINER
 #include "clock.h"
@@ -778,19 +793,6 @@ static const struct {
     {ITEM_RICE_OMELET, "Rice Omelet"},
 };
 #define TRAINER_ITEMS ((int)(sizeof(trainer_items) / sizeof(trainer_items[0])))
-static const char *const trainer_people[CHARACTER_COUNT] = {
-    [CHARACTER_JEFF] = "Jeff", [CHARACTER_SASHA] = "Sasha", [CHARACTER_KAREN] = "Karen",
-    [CHARACTER_SAIBARA] = "Saibara", [CHARACTER_GRAY] = "Gray", [CHARACTER_DOUG] = "Doug",
-    [CHARACTER_ANN] = "Ann", [CHARACTER_DOCTOR] = "Doctor", [CHARACTER_ELLI] = "Elli",
-    [CHARACTER_PASTOR_CARTER] = "Pastor Carter", [CHARACTER_CLIFF] = "Cliff", [CHARACTER_BASIL] = "Basil",
-    [CHARACTER_ANNA] = "Anna", [CHARACTER_MARY] = "Mary", [CHARACTER_BARLEY] = "Barley",
-    [CHARACTER_MAY] = "May", [CHARACTER_MAYOR_THOMAS] = "Mayor Thomas", [CHARACTER_LILLIA] = "Lillia",
-    [CHARACTER_RICK] = "Rick", [CHARACTER_POPURI] = "Popuri", [CHARACTER_DUKE] = "Duke",
-    [CHARACTER_MANNA] = "Manna", [CHARACTER_ELLEN] = "Ellen", [CHARACTER_GOTZ] = "Gotz",
-    [CHARACTER_KAI] = "Kai", [CHARACTER_HARRIS] = "Harris", [CHARACTER_KANO] = "Kano",
-    [CHARACTER_GOURMET] = "Gourmet", [CHARACTER_LOUIS] = "Louis", [CHARACTER_GREG] = "Greg",
-    [CHARACTER_STU] = "Stu", [CHARACTER_WON] = "Won",
-};
 /* The affection from which heart.c shows each heart level. */
 static const u16 trainer_hearts[] = {0, 5000, 20000, 30000, 40000, 50000, 60000};
 static int trainer_page, trainer_pending, trainer_naming;
@@ -1284,8 +1286,8 @@ static const char *trainer_value(int which, int step)
         for (; step; step += step > 0 ? -1 : 1)
             do
                 trainer_person = trainer_turn(trainer_person, CHARACTER_COUNT, step > 0 ? 1 : -1);
-            while (!trainer_people[trainer_person]);
-        return trainer_people[trainer_person];
+            while (!vbtn_villager_names[trainer_person]);
+        return vbtn_villager_names[trainer_person];
     case TRAINER_PEOPLE * 8 + 1:
         level = person->friendship + step * 5;
         person->friendship = level < 0 ? 0 : level > FRIENDSHIP_MAX ? FRIENDSHIP_MAX : level;

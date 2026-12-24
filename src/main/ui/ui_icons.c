@@ -100,3 +100,50 @@ static void ui_draw_icon(u_long *ot, s32 icon, s32 frame, s16 x, s16 y) {
     }
     anim_draw_sprt_cursor(ot, &ui_icon_anim, icon & 0xFF, frame & 0xFF, x, y);
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "main.h"
+#include "prim.h"
+/* An icon with its colors scaled by `shade`; 0x80 draws it as it is. */
+void vbtn_icon_draw(u_long *ot, s32 icon, s16 x, s16 y, s32 shade) {
+    PrimCursor work;
+    u8 *end;
+
+    work.bytes = gs_work_alloc(0);
+    ui_draw_icon(ot, icon, 0, x, y);
+    end = gs_work_alloc(0);
+    while (work.bytes < end) {
+        setRGB0(work.sprt, shade, shade, shade);
+        work.sprt++;
+        work.mode++;
+    }
+}
+
+/* As vbtn_icon_draw, `scale` 0x1000 being its own size. */
+void vbtn_icon_draw_scaled(u_long *ot, s32 icon, s16 x, s16 y, s32 scale, s32 shade) {
+    POLY_FT4 *quad = gs_work_alloc(0);
+    POLY_FT4 *end;
+
+    if (ui_icon_anim.source != (AnimFile *)farm_area.stageData) {
+        anim_bind_file(&ui_icon_anim, (AnimFile *)farm_area.stageData);
+    }
+    end = sprite_draw_frame(ot, quad, &ui_icon_anim, icon, 0, x, y, scale, scale, 0, 0, -1, -1, -1, -1);
+    gs_work_release(end);
+    for (; quad < end; quad++) {
+        setRGB0(quad, shade, shade, shade);
+    }
+}
+
+/* An item's picture, 32 x 32 of 4 bits in VRAM, drawn `size` wide and high. */
+void vbtn_picture_draw(u_long *ot, s32 vramX, s32 vramY, s32 clutX, s32 clutY, s16 x, s16 y, s32 size, s32 shade) {
+    POLY_FT4 *quad = gs_work_alloc(0);
+
+    setPolyFT4(quad);
+    setRGB0(quad, shade, shade, shade);
+    setXYWH(quad, x, y, size, size);
+    setUVWH(quad, (vramX & 0x3F) * 4, vramY & 0xFF, 32, 32);
+    quad->tpage = getTPage(0, 0, vramX & ~0x3F, vramY & ~0xFF);
+    quad->clut = getClut(clutX, clutY);
+    addPrim(ot, quad);
+    gs_work_release(quad + 1);
+}
+#endif

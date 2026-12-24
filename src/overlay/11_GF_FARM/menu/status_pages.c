@@ -422,6 +422,10 @@ void status_page_open(void) {
 static u32 status_sprite_offsets[5] = {
     0x00000000, 0x00000A88, 0x00001500, 0x00001F64, 0x00002BB0};
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static void people_load(void);
+static void people_begin(void);
+#endif
 /* Build the summary, read the sprite pack and bind the page sprites from it. */
 static void status_load_sprites(void) {
     u32 i;
@@ -431,10 +435,16 @@ static void status_load_sprites(void) {
     status_sequence_step = STATUS_STEP_FADE_OUT;
     DrawSync(0);
     ClearOTagR(current_frame->ot, FRAME_OT_DEPTH);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    people_load();
+#endif
     afile_read_bytes(STATUS_PACK_FILE, 0, STATUS_PACK_BYTES, STAGING_BUFFER, 1, 1);
     while (afile_read_bytes(STATUS_PACK_FILE, 0, STATUS_PACK_BYTES, STAGING_BUFFER, 1, 0) == 0) {
     }
     texture_pack_load(STAGING_BUFFER + sizeof(FarmPack));
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    people_begin();
+#endif
     status_pack = *(FarmPack *)STAGING_BUFFER;
     for (i = 0; i < 5; i++) {
 #ifdef VBTN_NATIVE
@@ -499,9 +509,17 @@ void status_page_step(void)
     }
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+static void status_page_people(void);
+static void (*status_page_handlers[9])(void) = {
+#else
 static void (*status_page_handlers[8])(void) = {
+#endif
     status_draw_summary, status_draw_shipments, status_page_chickens, status_page_cows, status_page_sheep,
     status_page_helpers, status_page_ledger, status_page_tool_levels,
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    status_page_people,
+#endif
 };
 
 /* Draw the page frame, the title and the side arrows, handle the page and close buttons,
@@ -949,6 +967,208 @@ static void status_draw_item_values(s32 prizeWinner, s16 season, s16 day, s16 ye
     ui_draw_icon_2b_sub(&current_frame->otTags[0][26], x + 16, y, season);
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "farm_data.h"
+#include "farm_load.h"
+#include "heart.h"
+#include "menus.h"
+#include "options_menu.h"
+#include "villager.h"
+#include <string.h>
+#define BRIDE_COUNT 5
+#define HEAD_W 24
+#define HEAD_H 23
+#define GIFT_SIZE 32
+/* In the part of VRAM that the pages' own art fills, where it leaves room: the heads of the rows on
+ * the screen, their palettes and the gift. */
+#define HEAD_X(cell) (976 + (cell) % 4 * (HEAD_W / 4))
+#define HEAD_Y(cell) (441 + (cell) / 4 * HEAD_H)
+#define HEAD_CLUT_Y 489
+#define GIFT_X 1000
+#define GIFT_Y 465
+/* The people on their page: the brides, in the order of heart_index_table, then the others, with a pack that
+ * holds their walking sprite and the head's place in its first picture.
+ * The disc's scripts never record a talk or a gift for the Gourmet, so he is left out. */
+static const struct {
+    u8 id;
+    u8 pack;
+    s8 x;
+    s8 y;
+} status_people[] = {
+    {CHARACTER_KAREN, 1, 0, 1}, {CHARACTER_ANN, 12, 0, 3}, {CHARACTER_ELLI, 7, 0, 1},
+    {CHARACTER_MARY, 5, 0, 1}, {CHARACTER_POPURI, 1, 2, 1},
+    {CHARACTER_JEFF, 8, 0, 1}, {CHARACTER_SASHA, 1, 2, 1}, {CHARACTER_SAIBARA, 4, 3, 1},
+    {CHARACTER_GRAY, 4, 0, 1}, {CHARACTER_DOUG, 12, 0, 1}, {CHARACTER_DOCTOR, 9, 2, 1},
+    {CHARACTER_PASTOR_CARTER, 10, 6, 1}, {CHARACTER_CLIFF, 3, 1, 1}, {CHARACTER_BASIL, 5, 1, 1},
+    {CHARACTER_ANNA, 5, 2, 1}, {CHARACTER_BARLEY, 2, 1, 1}, {CHARACTER_MAY, 2, -2, 1},
+    {CHARACTER_MAYOR_THOMAS, 6, 3, 1}, {CHARACTER_LILLIA, 1, 2, 1}, {CHARACTER_RICK, 1, 1, 1},
+    {CHARACTER_DUKE, 3, 2, 1}, {CHARACTER_MANNA, 3, 1, 1}, {CHARACTER_ELLEN, 7, 8, 6},
+    {CHARACTER_GOTZ, 13, 0, 1}, {CHARACTER_KAI, 12, 2, 1}, {CHARACTER_HARRIS, 13, 0, 1},
+    {CHARACTER_KANO, 6, 8, 1}, {CHARACTER_LOUIS, 13, 8, 1}, {CHARACTER_GREG, 14, 4, 4},
+    {CHARACTER_STU, 7, -2, 1}, {CHARACTER_WON, 12, 8, 1},
+};
+#define PEOPLE_COUNT ((s32)(sizeof(status_people) / sizeof(status_people[0])))
+#define PEOPLE_LAST_PACK 14
+typedef struct {
+    u16 colors[16];
+    u8 pixels[HEAD_H * HEAD_W / 2];
+} PersonHead;
+static PersonHead people_heads[PEOPLE_COUNT];
+static u16 gift_colors[16];
+static u8 gift_pixels[GIFT_SIZE * GIFT_SIZE / 2];
+static u8 people_cells[STATUS_LIST_ROWS]; /* the row number whose head each cell holds, 0 for none */
+
+static const BankImage *people_image(const ImageBank *bank, s32 x, s32 y)
+{
+    const BankImage *image = bank->images;
+
+    while (image->x != x || image->y != y) {
+        image = BANK_NEXT(image, image->sizeFlags & 0xFFFFFF);
+    }
+    return image;
+}
+
+/* Copy the w x h pixels at (left, top) out of a 4-bit image kept in rows; what lies outside it is clear. */
+static void people_cut(const BankImage *image, s32 left, s32 top, s32 w, s32 h, u8 *out)
+{
+    const u8 *src = image->data;
+    s32 raw = image->sizeFlags >> 24 & 4;
+    s32 run = 0;
+    s32 literal = 1;
+    s32 x;
+    s32 y;
+
+    memset(out, 0, w * h / 2);
+    for (y = 0; y < image->h && y < top + h; y++) {
+        for (x = -left; x < image->w * 4 - left; x += 2) {
+            s32 pair;
+            s32 i;
+
+            if (!raw && run-- == 0) {
+                run = (s8)*src++;
+                literal = run < 0;
+                run = (literal ? -run : run) - 1;
+            }
+            pair = literal ? *src++ : *src;
+            if (!literal && run == 0) {
+                src++;
+            }
+            for (i = 0; i < 2; i++) {
+                if (y >= top && x + i >= 0 && x + i < w) {
+                    out[((y - top) * w + x + i) / 2] |= (pair >> i * 4 & 15) << ((x + i) & 1) * 4;
+                }
+            }
+        }
+    }
+}
+
+/* Take the heads and the gift's picture from the disc, once. */
+static void people_load(void)
+{
+    static s32 loaded;
+    const ImageBank *bank;
+    s32 pack;
+    s32 i;
+
+    if (loaded) {
+        return;
+    }
+    loaded = 1;
+    for (pack = 1; pack <= PEOPLE_LAST_PACK; pack++) {
+        const AnimPackToc *toc = farm_pack_tocs[pack];
+        s32 read = 0;
+
+        for (i = 0; i < PEOPLE_COUNT; i++) {
+            const s32 *ids = (const s32 *)STAGING_BUFFER + 1;
+            AnimState sprite;
+            AnimPart *part;
+            AnimImage *place;
+            s32 k = 0;
+
+            if (status_people[i].pack != pack) {
+                continue;
+            }
+            if (!read) {
+                vbtn_pack_read(pack);
+                read = 1;
+            }
+            while (ids[k] != status_people[i].id) {
+                k++;
+            }
+            anim_bind_file(&sprite, (AnimFile *)(STAGING_BUFFER + ANIM_PACK_START(toc, k)));
+            part = ANIM_PARTS(&sprite, &sprite.partLists[ANIM_FRAMES(&sprite, &sprite.ranges[0])->parts]);
+            bank = (const ImageBank *)(STAGING_BUFFER + ANIM_PACK_START(toc, toc->count));
+            place = &sprite.images[part->image];
+            people_cut(people_image(bank, place->x, place->y), status_people[i].x, status_people[i].y, HEAD_W,
+                       HEAD_H, people_heads[i].pixels);
+            place = &sprite.images[part->palette];
+            memcpy(people_heads[i].colors, people_image(bank, place->x, place->y)->data, sizeof(gift_colors));
+        }
+    }
+    afile_read_sectors(0, 0x3C19000 + (ITEM_GIFT << 11), 0x800, 0, STAGING_BUFFER);
+    bank = (const ImageBank *)(STAGING_BUFFER + 0x100);
+    people_cut(people_image(bank, 320, 0), 0, 0, GIFT_SIZE, GIFT_SIZE, gift_pixels);
+    memcpy(gift_colors, people_image(bank, 320, 254)->data, sizeof(gift_colors));
+}
+
+/* A picture of 4-bit pixels to (x, y) of VRAM, and its palette to row `clut`. */
+static void people_upload(const u8 *pixels, const u16 *colors, s32 x, s32 y, s32 w, s32 h, s32 clut)
+{
+    RECT picture = {x, y, w / 4, h};
+    RECT palette = {HEAD_X(0), clut, 16, 1};
+
+    LoadImage(&picture, (u_long *)pixels);
+    LoadImage(&palette, (u_long *)colors);
+    DrawSync(0);
+}
+
+/* The pages' art was just loaded: put the gift beside it, and no head yet. */
+static void people_begin(void)
+{
+    memset(people_cells, 0, sizeof(people_cells));
+    people_upload(gift_pixels, gift_colors, GIFT_X, GIFT_Y, GIFT_SIZE, GIFT_SIZE, HEAD_CLUT_Y + STATUS_LIST_ROWS);
+}
+
+/* Draw the n-th person (1-based) at row y, laid out as an animal's row. */
+static void status_draw_person_row(s16 n, s16 y)
+{
+    static u16 dots[] = {0x7F, TEXT_END};
+    s32 id = status_people[n - 1].id;
+    const FarmVillager *person = &game_state.villagers[id];
+    u_long *ot = &current_frame->otTags[0][26];
+    u_long *text = &current_frame->otTags[0][21];
+    s32 cell = n % STATUS_LIST_ROWS;
+
+    if (people_cells[cell] != n) {
+        const PersonHead *head = &people_heads[n - 1];
+
+        people_cells[cell] = n;
+        people_upload(head->pixels, head->colors, HEAD_X(cell), HEAD_Y(cell), HEAD_W, HEAD_H, HEAD_CLUT_Y + cell);
+    }
+    vbtn_vram_sprite(ot, HEAD_X(cell), HEAD_Y(cell), 0, HEAD_X(0), HEAD_CLUT_Y + cell, 48, y, HEAD_W, HEAD_H, 0x80);
+    status_draw_number(n, 24, y + 4);
+    vbtn_text_label(text, vbtn_villager_names[id], 72, y + 2);
+    if (n <= BRIDE_COUNT) {
+        status_draw_glyph_run_4(person->affection / STATUS_AFFECTION_BONUS_STEP, 144, y + 16);
+        vbtn_heart_draw(ot, n, 165, y + 12);
+    } else {
+        status_draw_glyph_run_4(person->friendship / STATUS_FRIENDSHIP_BONUS_STEP, 144, y + 16);
+    }
+    /* Dark until done today. Contrary to its name, the scripts set TALKED_TODAY at the day's first gift,
+     * and BIT10 after a talk. */
+    text_draw_plain(text, dots, 204, y + 4);
+    vbtn_icon_draw_scaled(ot, 0x20, 208, y + 20, 0xC00, person->flags & VILLAGER_FLAG_BIT10 ? 0x80 : 0x40);
+    vbtn_picture_draw(ot, GIFT_X, GIFT_Y, HEAD_X(0), HEAD_CLUT_Y + STATUS_LIST_ROWS, 240, y + 2, 20,
+                      person->flags & VILLAGER_FLAG_TALKED_TODAY ? 0x80 : 0x40);
+}
+
+static void status_page_people(void)
+{
+    anim_draw_sprt_cursor(&current_frame->otTags[0][26], status_page_sprites, 0, 0, 186, 20);
+    text_draw_plain(&current_frame->otTags[0][21], LOCALIZED(text_bank.messages.name_panel_title), 210, 26);
+    status_list_draw(PEOPLE_COUNT, status_draw_person_row);
+}
+#endif
 /* Draw the seven helper rows, each 24 pixels below the last. */
 static void status_page_helpers(void) {
     s32 stage;
@@ -1473,7 +1693,11 @@ void options_page_next(void) {
             status_page = status_page + 1;
         }
     }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if ((s16)status_page >= 9) {
+#else
     if ((s16)status_page >= 8) {
+#endif
         status_page = 0;
     }
 }
@@ -1501,7 +1725,11 @@ void options_page_prev(void) {
         }
     }
     if ((s16)status_page < 0) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        status_page = 8;
+#else
         status_page = 7;
+#endif
     }
 }
 

@@ -80,8 +80,8 @@ void condition_load(void)
 }
 
 /* A 4-bit picture from VRAM, `shade` 0x80 as it is. */
-static void condition_sprite(u_long *ot, s32 vramX, s32 vramY, s32 left, s32 clutX, s32 clutY, s32 x, s32 y,
-                             s32 w, s32 h, s32 shade)
+void vbtn_vram_sprite(u_long *ot, s32 vramX, s32 vramY, s32 left, s32 clutX, s32 clutY, s32 x, s32 y,
+                      s32 w, s32 h, s32 shade)
 {
     PrimCursor work;
 
@@ -115,7 +115,7 @@ static void condition_draw(void)
         face = FACES_COUNT - 1;
     }
     window_frame_draw_at(&ot[36], 1, 14, 16, 112, rows > 2 ? 6 + 9 * rows : 24);
-    condition_sprite(&ot[35], FACE_X(face), FACE_Y(face) + 5, 4, FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + face,
+    vbtn_vram_sprite(&ot[35], FACE_X(face), FACE_Y(face) + 5, 4, FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + face,
                      19, 20, 15, 15, 0x80);
     for (i = 0; i < count; i++) {
         s32 x = 40 + 8 * (i % 10);
@@ -124,10 +124,10 @@ static void condition_draw(void)
         s32 w = left >= HEART_STAMINA ? 8 : left > 0 ? 4 : 0;
 
         if (w) { /* the first one added is drawn last */
-            condition_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, w, 8, 0x80);
+            vbtn_vram_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, w, 8, 0x80);
         }
         if (w < 8) {
-            condition_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, 8, 8, 0x26);
+            vbtn_vram_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, 8, 8, 0x26);
         }
     }
 }

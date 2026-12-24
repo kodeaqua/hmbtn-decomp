@@ -14,5 +14,9 @@ void farm_reset_hook(void);
 void calendar_open_hook(void);
 void calendar_close_hook(void);
 s32 calendar_close_hook_enabled(void);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+void vbtn_vram_sprite(u_long *ot, s32 vramX, s32 vramY, s32 left, s32 clutX, s32 clutY, s32 x, s32 y,
+                      s32 w, s32 h, s32 shade);
+#endif
 
 #endif /* MENUS_H */

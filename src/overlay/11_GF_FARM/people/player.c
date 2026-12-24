@@ -4363,37 +4363,18 @@ static void chore_icon_draw(s32 chore, s32 done, s16 x, s16 y)
     u_long *ot = &current_frame->ot[40];
     s32 shade = done ? 0x80 : 0x40;
     s32 tool = tool_of[chore];
-    PrimCursor work;
 
     if (done)
     {
         ui_draw_icon_2a(ot, x + 3, y - 8);
     }
-    work.bytes = gs_work_alloc(0);
     if (chore == CHORE_TALK)
     {
-        u8 *end;
-
-        anim_draw_sprt_cursor(ot, &ui_icon_anim, 0x20, 0, x, y);
-        end = gs_work_alloc(0);
-        while (work.bytes < end)
-        {
-            setRGB0(work.sprt, shade, shade, shade);
-            work.sprt++;
-            work.mode++;
-        }
+        vbtn_icon_draw(ot, 0x20, x, y, shade);
         return;
     }
-    setPolyFT4(work.ft4);
-    setRGB0(work.ft4, shade, shade, shade);
-    setXYWH(work.ft4, x - CHORE_ICON / 2, y - CHORE_ICON, CHORE_ICON, CHORE_ICON);
-    setUVWH(work.ft4, (CHORE_ART_X & 0x3F) * 4, (CHORE_ART_Y & 0xFF) + tool * CHORE_ART_SIZE, CHORE_ART_SIZE,
-            CHORE_ART_SIZE);
-    work.ft4->tpage = getTPage(0, 0, CHORE_ART_X & ~0x3F, CHORE_ART_Y & ~0xFF);
-    work.ft4->clut = getClut(CHORE_ART_X, CHORE_CLUT_Y + tool);
-    addPrim(ot, work.ft4);
-    work.ft4++;
-    gs_work_release(work.bytes);
+    vbtn_picture_draw(ot, CHORE_ART_X, CHORE_ART_Y + tool * CHORE_ART_SIZE, CHORE_ART_X, CHORE_CLUT_Y + tool,
+                      x - CHORE_ICON / 2, y - CHORE_ICON, CHORE_ICON, shade);
 }
 
 /* Over the nearest cow, sheep or chicken, an icon for each thing it can get today. The animal's own balloon
