@@ -459,7 +459,8 @@ extern int vbtn_window_escape(void);
 
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
-    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_SAVES, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
+    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_SAVES, VANILLA_CONTROLS,
+    VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
 };
 
 static enum VanillaMenuPage page;
@@ -1378,16 +1379,22 @@ static void vbtn_farm_settings_draw(void)
 {
     static const char *const labels[][5] = {
         {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
-        {"Display", "Audio", "Graphics", "Saves"},
+        {"Display", "Audio", "Graphics", "Saves", "Controls"},
         {"Window mode", "Resolution", "FPS"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"},
         {"Earlier copy", "Bring it back", "Save to a file", "Load from file"}
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 4, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 4};
-    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves"};
+    /* More rows than fit: the list follows the cursor. The last is for the touch screen. */
+    static const char *const controls[] = {
+        "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
+        "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults", "Touch buttons"
+    };
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 4,
+                               VBTN_FIXED_DISPLAY ? 18 : 17};
+    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls"};
     static const int settings[][5] = {
-        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {10, 11, 12, 13}
+        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {10, 11, 12, 13}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1401,7 +1408,7 @@ static void vbtn_farm_settings_draw(void)
 #endif
     int count = page >= VANILLA_TITLE ? 2 : rows[page - 1];
     int first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
-    int option = page >= VANILLA_TITLE ? -1 : settings[page - 1][first + row];
+    int option = page >= VANILLA_TITLE ? -1 : page == VANILLA_CONTROLS ? 20 + row : settings[page - 1][first + row];
     int confirm = pressed & PAD_CROSS;
     if (page >= VANILLA_TITLE) {
         if (dialog_ready && !dialog_closing) {
@@ -1439,7 +1446,7 @@ static void vbtn_farm_settings_draw(void)
         row = (row + count + ((input_pad1->triggered & PAD_DOWN) ? 1 : -1)) % count;
         failed = 0;
         sound_play(5);
-    } else if (option >= 0 && (confirm || (option <= 10 && (pressed & (PAD_LEFT | PAD_RIGHT))))) {
+    } else if (option >= 0 && (confirm || ((option <= 10 || option == 20) && (pressed & (PAD_LEFT | PAD_RIGHT))))) {
         failed = vbtn_menu_option(option, (pressed & PAD_LEFT) ? -1 : 1) == 0;
         sound_play(failed ? 1 : 0);
     }
@@ -1493,14 +1500,16 @@ static void vbtn_farm_settings_draw(void)
     first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
     vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
                     160 - (s16)strlen(title) * 4, pause ? 63 : 35);
-    for (int i = 0; i < count; ++i) {
+    int scroll = row < 5 ? 0 : row - 4;
+    for (int i = 0; i < count && i < 5; ++i) {
         s16 y = top + 17 * i;
-        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], labels[page - 1][first + i], left, y);
-        int setting = settings[page - 1][first + i];
+        int setting = page == VANILLA_CONTROLS ? 20 + scroll + i : settings[page - 1][first + i];
+        vbtn_text_label(&ot[OPTIONS_LAYER_TEXT],
+                        page == VANILLA_CONTROLS ? controls[scroll + i] : labels[page - 1][first + i], left, y);
         if (setting >= 0)
             vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
     }
-    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 12, top + 17 * row);
+    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 12, top + 17 * (row - scroll));
     static u16 cross[] = {0x006E, TEXT_END};
     static u16 circle[] = {0x006D, TEXT_END};
 
