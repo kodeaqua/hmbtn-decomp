@@ -128,6 +128,10 @@ static void event_skip_tick(void)
         {
             event_skip_set(0);
         }
+        else if (cd_audio_get_state() != CD_AUDIO_IDLE)
+        {
+            cd_audio_stop(); /* events wait for the end of a track, up to a minute and a half */
+        }
     }
     else if (watches && !asks && (input_pad1->pressed & ~PAD_ARROWS_MASK) == PAD_START)
     {

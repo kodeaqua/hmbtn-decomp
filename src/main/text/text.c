@@ -955,6 +955,15 @@ static u8 *text_draw_string(u_long *ot, u8 *prim, u16 *text, s16 x, s16 y, s32 s
                         text_blip_toggle = mode;
                     }
                     text_index++;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+                    /* A skipped event writes up to the next code at once. */
+                    extern int vbtn_skip_on(void);
+                    while (vbtn_skip_on() && text_input != 0 &&
+                           (text[text_index] < 0xE00 || text[text_index] == TEXT_CODE_SPACE))
+                    {
+                        text_index++;
+                    }
+#endif
                 }
                 else if (text[text_index] > 0xE00 || (text[0] & TEXT_INSERT_FLAG))
                 {
