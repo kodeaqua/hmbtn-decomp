@@ -27,6 +27,12 @@ void item_bin_note_shipped(s16 id);
 void item_bin_note_basket(s16 id);
 void item_bin_note_merged(void);
 void item_bin_remember(void);
+typedef struct ItemBinLists {
+    FarmStoredItem bin[8 * 8];
+    FarmStoredItem basket[30];
+} ItemBinLists;
+void item_bin_keep(ItemBinLists *lists);
+void item_bin_restore(ItemBinLists *lists);
 struct TmdHeader;
 s32 item_bin_spot(struct TmdHeader *ground, VECTOR *from, VECTOR *spot);
 #endif

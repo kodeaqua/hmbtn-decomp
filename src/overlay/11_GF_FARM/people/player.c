@@ -6058,15 +6058,13 @@ void player_latch_place(void)
 }
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-/* An event away from the farm takes the player off the horse, which steps aside. */
-void player_leave_horse(void)
+/* Take the player off the horse, which steps aside. */
+static void player_put_horse_aside(FarmPlayer *player)
 {
-    FarmPlayer *player = &game_state.player;
     VECTOR position = player->position;
     u16 facing = player->facing38;
 
-    if ((player->stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_RIDING_COW)) != PLAYER_FLAG_RIDING ||
-        player->place.location == PLACE_FARM || player->place.location == PLACE_3)
+    if ((player->stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_RIDING_COW)) != PLAYER_FLAG_RIDING)
     {
         return;
     }
@@ -6076,6 +6074,29 @@ void player_leave_horse(void)
     player->position = position;
     player->facing38 = facing;
     player->stateFlags &= ~PLAYER_FLAG_RIDING;
+    player_reset_trail(player);
+    player_reset_pose();
+}
+
+/* An event away from the farm takes the player off the horse. */
+void player_leave_horse(void)
+{
+    FarmPlayer *player = &game_state.player;
+
+    if (player->place.location != PLACE_FARM && player->place.location != PLACE_3)
+    {
+        player_put_horse_aside(player);
+    }
+}
+
+/* Back in a game kept away from the diary: on foot, with what was carried in the hands again. */
+void player_resume(void)
+{
+    FarmPlayer *player = &game_state.player;
+
+    player_put_horse_aside(player);
+    player->target = 0;
+    player->stateFlags |= PLAYER_FLAG_REFRESH_HELD;
     player_reset_trail(player);
     player_reset_pose();
 }

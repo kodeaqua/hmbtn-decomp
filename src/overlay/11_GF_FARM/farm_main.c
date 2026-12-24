@@ -384,6 +384,13 @@ static void farm_startup_step(void)
             event_flag_set(EVENT_FLAG_EVENT_ACTIVE, 1);
         }
         player_latch_place();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        extern s32 farm_resume_area;
+        if (farm_resume_area >= 0) {
+            farm_resume_area = -1;
+            player_resume();
+        }
+#endif
         farm_set_message_timing();
         farm_actions_clear(0);
         farm_spawn_daily_visitors();

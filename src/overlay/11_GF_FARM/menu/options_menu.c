@@ -456,6 +456,9 @@ static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
 extern const char *vbtn_menu_option(int option, int change);
 extern void vbtn_menu_exit(void);
 extern int vbtn_window_escape(void);
+extern int vbtn_resume_pending(void);
+extern void resume_keep(void);
+#define RESUME_KEEP_FRAMES 60
 
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
@@ -1352,7 +1355,7 @@ void vbtn_farm_settings_tick(void)
 #ifdef VBTN_MOD_TRAINER
         esc |= trainer_pending | trainer_horse_sprite;
 #endif
-        if (!esc || farm_area.mode.view != FARM_VIEW_NORMAL ||
+        if (farm_area.mode.view != FARM_VIEW_NORMAL ||
             farm_area.mode.eventMode != FARM_MODE_IDLE ||
             !fade_is_settled() ||
             (game_state.player.stateFlags & (PLAYER_FLAG_NO_INPUT | PLAYER_FLAG_SCRIPTED |
@@ -1361,6 +1364,13 @@ void vbtn_farm_settings_tick(void)
             (game_state.globalFlags & (GLOBAL_FLAG_PAUSED | GLOBAL_FLAG_MENU_OPEN |
                                       GLOBAL_FLAG_TRANSITION | GLOBAL_FLAG_DEMO_START |
                                       GLOBAL_FLAG_INPUT_REPLAY)))
+            return;
+        static int kept_frames;
+        if (esc || ++kept_frames >= RESUME_KEEP_FRAMES) {
+            kept_frames = 0;
+            resume_keep();
+        }
+        if (!esc)
             return;
 #ifdef VBTN_MOD_TRAINER
         if (trainer_pending || trainer_horse_sprite) {
@@ -1377,24 +1387,24 @@ void vbtn_farm_settings_tick(void)
 
 static void vbtn_farm_settings_draw(void)
 {
-    static const char *const labels[][5] = {
+    static const char *const labels[][6] = {
         {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
         {"Display", "Audio", "Graphics", "Saves", "Controls"},
         {"Window mode", "Resolution", "FPS"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"},
-        {"Earlier copy", "Bring it back", "Save to a file", "Load from file"}
+        {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"}
     };
     /* More rows than fit: the list follows the cursor. The last is for the touch screen. */
     static const char *const controls[] = {
         "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
         "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults", "Touch buttons"
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 4,
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
                                VBTN_FIXED_DISPLAY ? 18 : 17};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls"};
-    static const int settings[][5] = {
-        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {10, 11, 12, 13}
+    static const int settings[][6] = {
+        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1449,6 +1459,15 @@ static void vbtn_farm_settings_draw(void)
     } else if (option >= 0 && (confirm || ((option <= 10 || option == 20) && (pressed & (PAD_LEFT | PAD_RIGHT))))) {
         failed = vbtn_menu_option(option, (pressed & PAD_LEFT) ? -1 : 1) == 0;
         sound_play(failed ? 1 : 0);
+        if (option == 15 && vbtn_resume_pending()) { /* as the diary's own load */
+            page = VANILLA_CLOSED;
+            vbtn_status_close_to_title(); /* the menu goes at once, but not to the title */
+            farm_unpause();
+            farm_area.mode.eventMode = FARM_MODE_LOAD_SCREEN;
+            game_state.progress.entrySubStep = 0;
+            fade_start_out(10, 0, 2);
+            sound_fade_out(10);
+        }
     }
 
     const u32 consumed = PAD_ARROWS_MASK | PAD_CROSS | PAD_CIRCLE | PAD_START;
@@ -1503,9 +1522,9 @@ static void vbtn_farm_settings_draw(void)
     int scroll = row < 5 ? 0 : row - 4;
     for (int i = 0; i < count && i < 5; ++i) {
         s16 y = top + 17 * i;
-        int setting = page == VANILLA_CONTROLS ? 20 + scroll + i : settings[page - 1][first + i];
+        int setting = page == VANILLA_CONTROLS ? 20 + scroll + i : settings[page - 1][first + scroll + i];
         vbtn_text_label(&ot[OPTIONS_LAYER_TEXT],
-                        page == VANILLA_CONTROLS ? controls[scroll + i] : labels[page - 1][first + i], left, y);
+                        page == VANILLA_CONTROLS ? controls[scroll + i] : labels[page - 1][first + scroll + i], left, y);
         if (setting >= 0)
             vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
     }
@@ -1534,7 +1553,7 @@ static void vbtn_farm_settings_draw(void)
         vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
     else if (failed)
         vbtn_text_label(help, "Change failed", 43, 205);
-    else if (page == VANILLA_SAVES && (row & 1))
+    else if (page == VANILLA_SAVES && (row == 3 || row == 5))
         vbtn_text_label(help, "Then load it from the title", 43, 205);
 }
 #endif

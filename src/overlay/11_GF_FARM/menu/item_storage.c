@@ -282,6 +282,21 @@ void item_bin_remember(void) {
     vbtn_bin_lists_store(&item_bin_file, sizeof(item_bin_file)); /* without it the items are still paid */
 }
 
+/* The lists for a game kept away from the diary (resume_keep), and back with that game. */
+void item_bin_keep(ItemBinLists *lists) {
+    _Static_assert(sizeof(lists->bin) == sizeof(item_bin_stage) && sizeof(lists->basket) == sizeof(item_basket_list),
+                   "the kept lists have the slots of the bin and the basket");
+    item_bin_sync();
+    memcpy(lists->bin, item_bin_stage, sizeof(lists->bin));
+    memcpy(lists->basket, item_basket_list, sizeof(lists->basket));
+}
+
+void item_bin_restore(ItemBinLists *lists) {
+    item_bin_recall(item_bin_stage, lists->bin, ITEM_STORE_SLOTS);
+    item_bin_recall(item_basket_list, lists->basket, ITEM_BASKET_SLOTS);
+    item_bin_see();
+}
+
 static void item_bin_list(FarmStoredItem *table, s32 slots, s16 id) {
     FarmStoredItem unit;
 

@@ -256,6 +256,10 @@ static void farm_bring_up_begin_hook(void) {
 static void farm_bring_up_weather_hook(void) {
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The area to start in instead of the house, from a game kept away from the diary; -1: the house. */
+s32 farm_resume_area = -1;
+#endif
 /* Farm overlay start-up: reset the farm state and initialise every subsystem. */
 void farm_startup(void)
 {
@@ -274,6 +278,11 @@ void farm_startup(void)
     game_state.globalFlags &= ~GLOBAL_FLAG_TRANSITION;
     base = game_state.progress.estate.houseLevel * 4 + HOUSE_SCENE_BASE;
     farm_area.mode.area = game_state.progress.clock.date.season + base;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (farm_resume_area >= 0) {
+        farm_area.mode.area = farm_resume_area;
+    }
+#endif
     memset(&farm_area.mode.previousHead, 0, sizeof(farm_area.mode.previousHead));
     game_state.player.scriptSteps = 0;
     farm_tables_register(1);
@@ -312,6 +321,12 @@ void farm_startup(void)
     game_state.pendingMode = -1;
     farm_area.mode.eventMode = FARM_MODE_SLEEP;
     game_state.statusFlags |= STATUS_FLAG_STARTUP_PENDING;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (farm_resume_area >= 0) { /* not the morning at the house door: as after any change of area */
+        farm_area.mode.eventMode = FARM_MODE_IDLE;
+        game_state.statusFlags &= ~STATUS_FLAG_STARTUP_PENDING;
+    }
+#endif
     if (game_state.progress.clock.time.hm.hour >= 7) {
         event_flag_set(EVENT_FLAG_MORNING_MESSAGE, 1);
     }

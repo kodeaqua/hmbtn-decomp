@@ -2660,6 +2660,10 @@ static void title_enter_state(void) {
     s32 saved_value;
 
     title_reset_state();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    extern void vbtn_resume_drop(void);
+    vbtn_resume_drop();
+#endif
     previous_flags = game_state.globalFlags;
     title_saved_flags = previous_flags;
     game_state.globalFlags = previous_flags & ~GLOBAL_FLAG_DEMO_START;
@@ -2814,6 +2818,14 @@ static void title_sequence_step(void) {
 
     switch (title_sequence_state) {
     case TITLE_SEQ_FADE_IN:
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        extern int vbtn_resume_pending(void);
+        if (vbtn_resume_pending()) { /* as Continue on a black screen: the load screen takes it */
+            sound_fade_out(TITLE_FADE_FRAMES);
+            title_sequence_state = TITLE_SEQ_CONTINUE_SOUND_WAIT;
+            break;
+        }
+#endif
         title_step_fn();
         fade_start_in(TITLE_FADE_FRAMES, 0, 2);
         title_sequence_state = TITLE_SEQ_FADE_IN_WAIT;

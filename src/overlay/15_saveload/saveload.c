@@ -34,7 +34,11 @@
 #include "ui_icons.h"
 #include "villager.h"
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
-void item_bin_remember(void);
+#include "event_flags.h"
+#include "player.h"
+#include "scene.h"
+static s32 load_resume(void);
+extern s32 farm_resume_area;
 #endif
 
 /* Memory-card save header: the first block of a save file. */
@@ -888,6 +892,12 @@ void load_screen_tick(void)
     u32 state;
 
     state = game_state.progress.entrySubStep;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (state == 0 && load_resume())
+    {
+        return;
+    }
+#endif
     if (state == 0)
     {
         sound_seq_volume_if_idle(0, 0, 0, 0, 0);
@@ -5028,3 +5038,103 @@ static void save_file_name(char *name, u32 slot)
     }
     strcpy(name, save_card_file_names[slot]);
 }
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* A game kept away from the diary (an enhancement): the quick save, and the farm as it last stood
+ * when the phone ends the app. It is the diary's own image, with what the diary has no place for: the
+ * area the player is in and the bin's lists. The host keeps it in files of its own. */
+typedef struct
+{
+    u8 image[sizeof(SaveImage)];
+    s32 area;
+    ItemBinLists lists;
+} ResumeGame;
+static ResumeGame resume_game;
+/* Where the player last was outside a mine: a mine is made anew each visit and cannot be kept. */
+static struct
+{
+    s32 known, area;
+    VECTOR position;
+} resume_outside;
+#define RESUME_AREAS 255
+
+/* The host's: data 0 says that the farm cannot be kept now. The other returns 1 when it gave a game. */
+extern void vbtn_resume_keep(const void *data, int size);
+extern int vbtn_resume_read(void *data, int size);
+
+/* Nothing may be under way that lives outside the image: an event, an action, a held animal. The caller
+ * has checked that the farm is idle. */
+static s32 resume_possible(void)
+{
+    const FarmPlayer *player = &game_state.player;
+    const FarmAnimals *animals = &game_state.animals;
+    u32 held = animals->dog.actor.flags;
+    s32 i;
+
+    for (i = 0; i < MAX_CHICKENS; i++)
+    {
+        held |= animals->chickens[i].actor.flags;
+    }
+    for (i = 0; i < MAX_LIVESTOCK; i++)
+    {
+        held |= animals->livestock[i].actor.flags;
+    }
+    for (i = 0; i < FARM_ACTIONS; i++)
+    {
+        held |= animals->actions[i].actor.flags;
+    }
+    return !(held & ACTOR_FLAG_HELD) && event_flag_get(EVENT_FLAG_REQUEST_BUSY) == 0 &&
+           event_flag_get(EVENT_FLAG_EVENT_ACTIVE) == 0 &&
+           !(player->stateFlags & (PLAYER_FLAG_NO_INPUT | PLAYER_FLAG_SCRIPTED | PLAYER_FLAG_AUTO_WALK |
+                                   PLAYER_FLAG_AIRBORNE | PLAYER_FLAG_FISHING | PLAYER_FLAG_FISHING_LINE |
+                                   PLAYER_FLAG_ITEM_IN_FLIGHT | PLAYER_FLAG_RIDING_COW | PLAYER_FLAG_SCENE_CHANGE |
+                                   PLAYER_FLAG_ACTION | PLAYER_FLAG_REACHING | PLAYER_FLAG_EVENT_SPRITE |
+                                   PLAYER_FLAG_ASLEEP | PLAYER_FLAG_MODE_ANIM));
+}
+
+/* Give the host the farm as it stands. */
+void resume_keep(void)
+{
+    s32 mine = farm_area.mode.place.value == PLACE_MINE || farm_area.mode.place.value == PLACE_MINE_43;
+    VECTOR position = game_state.player.position;
+
+    if (!resume_possible() || (mine && !resume_outside.known))
+    {
+        vbtn_resume_keep(0, 0);
+        return;
+    }
+    if (!mine)
+    {
+        resume_outside.known = 1;
+        resume_outside.area = farm_area.mode.area;
+        resume_outside.position = position;
+    }
+    memset(save_image_data, 0, sizeof(SaveImage));
+    game_state.player.position = resume_outside.position;
+    save_pack_farm_state();
+    game_state.player.position = position;
+    memcpy(resume_game.image, save_image_data, sizeof(resume_game.image));
+    resume_game.area = resume_outside.area;
+    item_bin_keep(&resume_game.lists);
+    vbtn_resume_keep(&resume_game, sizeof(resume_game));
+}
+
+/* The load screen's first frame: with a kept game to go back to there is nothing to ask. */
+static s32 load_resume(void)
+{
+    if (vbtn_resume_read(&resume_game, sizeof(resume_game)) != 1 || (u32)resume_game.area >= RESUME_AREAS)
+    {
+        return 0;
+    }
+    SsUtAllKeyOff(0);
+    loading_screen_stop();
+    menu_reset();
+    memcpy(save_image_data, resume_game.image, sizeof(resume_game.image));
+    save_unpack_farm_state();
+    item_bin_restore(&resume_game.lists);
+    game_state.globalFlags &= ~GLOBAL_FLAG_CONTINUE;
+    farm_resume_area = resume_game.area;
+    sound_seq_volume_if_idle(0, 0, 0, 80, 10);
+    main_request_scene(SCENE_FARM_LOADED);
+    return 1;
+}
+#endif
