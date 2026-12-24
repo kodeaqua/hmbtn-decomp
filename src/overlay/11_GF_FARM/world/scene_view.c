@@ -343,6 +343,12 @@ void scene_set_projection(void)
 
 /* Draw the stage's model as seen from the stage camera's eye toward its centre. */
 void scroll_camera_draw(void) {
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    extern int vbtn_skip_on(void);
+    if (vbtn_skip_on()) {
+        return; /* nobody sees a skipped event */
+    }
+#endif
     VECTOR eye;
     VECTOR target;
 
