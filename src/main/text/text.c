@@ -228,6 +228,9 @@ void text_set_source(int index, u16 *source)
     }
     slot = index & 0xFFFF;
 #endif
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    source = vbtn_text(source);
+#endif
     text_sources[slot] = source;
 }
 
@@ -316,6 +319,9 @@ void text_draw_plain(u_long *ot, u16 *text, s16 x, s16 y)
 {
     u8 *packet;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    text = vbtn_text(text);
+#endif
     packet = gs_work_alloc(0);
     packet = text_draw_string(ot, packet, text, x, y, FIXED_ONE, 0, 0, 0, 0);
     gs_work_release(packet);
@@ -376,6 +382,9 @@ void text_draw_semi(u_long *ot, u16 *text, s16 x, s16 y,
 {
     u8 *packet;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    text = vbtn_text(text);
+#endif
     packet = gs_work_alloc(0);
     packet = text_draw_string(ot, packet, text, x, y, FIXED_ONE, 0, semiTrans, 0, 0);
     gs_work_release(packet);
@@ -658,6 +667,9 @@ static TextWindowResult text_window_frame(u_long *ot, u16 *text, s16 x, s16 y, s
     DR_AREA *clip;
     RECT area;
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    text = vbtn_text(text);
+#endif
     if (text_source != text)
     {
         text_source = text;
@@ -1977,7 +1989,11 @@ static void *text_append_name(void *end, void *item, int mode)
     if (died && accepted)
     {
         end = text_list_append(end, actor->name);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        end = text_list_append(end, vbtn_text(text_died_suffix));
+#else
         end = text_list_append(end, text_died_suffix);
+#endif
     }
     return end;
 }
@@ -2121,6 +2137,9 @@ u16 *text_write_season(s32 season, u16 *text)
     u16 *src;
     s32 count;
     src = season_text_codes + season * 6;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    src = vbtn_text_run(src, 6);
+#endif
     count = 5;
     do
     {
@@ -2162,6 +2181,9 @@ u16 *text_write_weekday(s32 weekday, u16 *text)
 {
     u16 *src = weekday_text_codes + weekday * 3;
     s32 count = 2;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    src = vbtn_text_run(src, 3);
+#endif
     do
     {
         *text++ = *src++;

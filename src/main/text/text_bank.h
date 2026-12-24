@@ -397,6 +397,11 @@ typedef struct TextBankStarts {
     s32 end;
 } TextBankStarts;
 extern TextBankStarts text_bank_starts;
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+/* The host's text for a game text in the chosen language, or the text itself. */
+extern u16 *vbtn_text(u16 *text);
+extern u16 *vbtn_text_run(u16 *text, int count);
+#endif
 
 /* A message, at its offset from the start of the messages. */
 #ifdef VBTN_NATIVE
@@ -418,4 +423,12 @@ extern TextBankStarts text_bank_starts;
  * itself (the recipes' dish names, the helpers' and chickens' names, the ledger's grades). */
 #define TEXT_AT_OFFSET(offset) ((u16 *)((u8 *)&text_bank + (offset)))
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#undef LOCALIZED
+#undef LOCALIZED_NAME
+#undef TEXT_AT_OFFSET
+#define LOCALIZED(message) vbtn_text((u16 *)((u8 *)(message) + text_bank_starts.messages))
+#define LOCALIZED_NAME(name) TEXT_AT_OFFSET(text_bank_starts.names + NAME_OFFSET(name))
+#define TEXT_AT_OFFSET(offset) vbtn_text((u16 *)((u8 *)&text_bank + (offset)))
+#endif
 #endif /* TEXT_BANK_H */

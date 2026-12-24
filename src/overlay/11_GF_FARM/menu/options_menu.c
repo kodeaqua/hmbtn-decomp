@@ -437,9 +437,10 @@ void options_apply_settings(void) {
 #include "player.h"
 #include <string.h>
 /* Encode labels for the existing game font, as text_char_code does. */
+#define LABEL_CENTERED -1 /* for x: in the middle of the screen */
 static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
 {
-    u16 glyphs[32];
+    u16 glyphs[32], *text = glyphs;
     unsigned count = 0;
 
     while (*label && count < sizeof(glyphs) / sizeof(*glyphs) - 1) {
@@ -451,7 +452,13 @@ static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
                           c >= '0' && c <= '9' ? 0x40 + c - '0' : c - 'A';
     }
     glyphs[count] = TEXT_END;
-    text_draw_plain(ot, glyphs, x, y);
+    text = vbtn_text(glyphs);
+    if (x == LABEL_CENTERED) {
+        for (x = 160; *text != TEXT_END; text++)
+            x -= 4;
+        text = vbtn_text(glyphs);
+    }
+    text_draw_plain(ot, text, x, y);
 }
 extern const char *vbtn_menu_option(int option, int change);
 extern void vbtn_menu_exit(void);
@@ -1390,7 +1397,7 @@ static void vbtn_farm_settings_draw(void)
     static const char *const labels[][6] = {
         {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
         {"Display", "Audio", "Graphics", "Saves", "Controls"},
-        {"Window mode", "Resolution", "FPS"},
+        {"Window mode", "Resolution", "FPS", "Language"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"},
         {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"}
@@ -1400,11 +1407,11 @@ static void vbtn_farm_settings_draw(void)
         "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
         "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults", "Touch buttons"
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 3 : 4, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
                                VBTN_FIXED_DISPLAY ? 18 : 17};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls"};
     static const int settings[][6] = {
-        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13}
+        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0, 7}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1493,7 +1500,7 @@ static void vbtn_farm_settings_draw(void)
                 dialog_ready = 1;
                 int exit_game = page == VANILLA_EXIT;
                 const char *prompt = exit_game ? "Exit game?" : "Return to title?";
-                vbtn_text_label(&ot[18], prompt, 160 - (s16)strlen(prompt) * 4, 76);
+                vbtn_text_label(&ot[18], prompt, LABEL_CENTERED, 76);
                 vbtn_text_label(&ot[18], "Unsaved progress", 80, 96);
                 vbtn_text_label(&ot[18], "will be lost", 80, 112);
                 vbtn_text_label(&ot[18], "Cancel", 96, 133);
@@ -1518,7 +1525,7 @@ static void vbtn_farm_settings_draw(void)
     const char *title = titles[page - 1];
     first = VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS) ? 1 : 0;
     vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
-                    160 - (s16)strlen(title) * 4, pause ? 63 : 35);
+                    LABEL_CENTERED, pause ? 63 : 35);
     int scroll = row < 5 ? 0 : row - 4;
     for (int i = 0; i < count && i < 5; ++i) {
         s16 y = top + 17 * i;
