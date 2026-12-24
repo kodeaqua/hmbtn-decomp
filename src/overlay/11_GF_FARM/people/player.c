@@ -4250,6 +4250,166 @@ static void player_draw_bin_marker(FarmPlayer *player)
     }
 }
 
+#define AIM_SPAN 13   /* the cells of a tool's pattern, the player's in the middle */
+#define AIM_CENTRE 6
+#define AIM_HALF 185  /* half a marked cell: a little less than FIELD_CELL_SIZE / 2 */
+#define AIM_CELL 400
+enum AimLight { AIM_NONE, AIM_REACH, AIM_HIT };
+
+/* Mark the cells the held tool or seed works from the player's own cell at charge `level`, by the pattern
+ * and the counts its use goes by. */
+static void player_aim_cells(FarmPlayer *player, s32 level, u8 light, u8 cells[AIM_SPAN][AIM_SPAN])
+{
+    FarmStoredItem *tool = &player->held[HELD_TOOL];
+    s32 kind = player_tool_kind(tool->id);
+    s32 offset = level - tool->modifier;
+    s32 count;
+    s32 part;
+    s16 x;
+    s16 y;
+
+    if (item_is_seed(tool->id))
+    {
+        count = 9;
+        offset = 0;
+    }
+    else if (kind == TOOL_KIND_AX || kind == TOOL_KIND_HAMMER)
+    {
+        count = 1;
+        offset = 0;
+    }
+    else
+    {
+        count = (kind == TOOL_KIND_SICKLE ? tool_charge_steps_c : kind == TOOL_KIND_HOE ? tool_charge_steps_a
+                                                                                        : tool_charge_steps_b)[level];
+        if (kind == TOOL_KIND_WATERING_CAN && tool->count < count)
+        {
+            count = tool->count; /* the water that is left */
+        }
+    }
+    for (part = 0; part < count; part++)
+    {
+        if (picture_grid_find_cell(&tool->id, part, player->facing38, &x, &y, offset) != 0)
+        {
+            cells[y + AIM_CENTRE][x + AIM_CENTRE] = light;
+        }
+    }
+}
+
+/* Light one cell of the farm (field 0) or the greenhouse (1), just over its ground. */
+static void player_draw_aim_cell(s32 field, s16 column, s16 row, s32 hit)
+{
+    extern void vbtn_motion_tag(const void *prim, const void *owner, const void *part);
+    static const s8 corners[4][2] = {{-1, 1}, {1, 1}, {-1, -1}, {1, -1}};
+    u32 header = farm_area.mode.quads[row][column]->header;
+    /* Light does not show on snow, so there the cell is darkened. */
+    s32 blend = field == 0 && game_state.progress.clock.date.season == SEASON_WINTER ? 2 : 1;
+    s32 depth = 0;
+    s32 i;
+    VECTOR centre;
+    SVECTOR vertex;
+    FarmScreenXY screen[4];
+    POLY_F4 *quad;
+    DR_TPAGE *mode;
+
+    field_result_coords(column, row, &centre, field);
+    for (i = 0; i < 4; i++)
+    {
+        s32 z;
+
+        vertex.vx = centre.vx + corners[i][0] * AIM_HALF;
+        vertex.vy = 0;
+        vertex.vz = centre.vz + corners[i][1] * AIM_HALF;
+        z = gte_project_vertex(&screen[i], &vertex);
+        if (z == 0)
+        {
+            return;
+        }
+        depth += z;
+    }
+    /* The ground's own place in the list (model_draw_quads), and a little nearer. */
+    depth = depth / 4 + (header & 0x8000 ? 0 : 0x23) + (header & 0x4000 ? 1 : 0);
+    depth = depth / 4 - 2;
+    if (depth < 1)
+    {
+        return;
+    }
+    quad = gs_work_alloc(sizeof(*quad));
+    setPolyF4(quad);
+    setSemiTrans(quad, 1);
+    if (hit)
+    {
+        setRGB0(quad, 70, 70, 30);
+    }
+    else
+    {
+        setRGB0(quad, 28, 28, 12);
+    }
+    setXY4(quad, screen[0].x, screen[0].y, screen[1].x, screen[1].y, screen[2].x, screen[2].y, screen[3].x,
+           screen[3].y);
+    addPrim(&current_frame->ot[depth], quad);
+    vbtn_motion_tag(quad, tool_charge_steps_a, field_tile_at(field, column, row));
+    mode = gs_work_alloc(sizeof(*mode));
+    setDrawTPage(mode, 1, 1, getTPage(0, blend, 0, 0));
+    addPrim(&current_frame->ot[depth], mode);
+}
+
+/* On the field and in the greenhouse, light the cells the held farm tool or seed would work now, and dimly the
+ * ones it reaches at its full charge. With anything else in the hand it is the cell in front. */
+static void player_draw_aim(FarmPlayer *player)
+{
+    u8 cells[AIM_SPAN][AIM_SPAN];
+    s32 field = player_location_kind();
+    FarmStoredItem *tool = &player->held[HELD_TOOL];
+    s32 level = 0;
+    VECTOR spot;
+    s16 column;
+    s16 row;
+    s32 x;
+    s32 y;
+
+    if (field == 2 || farm_area.mode.quads[0][0] == 0 || player->mode == PLAYER_MODE_RESULT_STEP ||
+        (player->stateFlags & (PLAYER_FLAG_RIDING | PLAYER_FLAG_AIRBORNE | PLAYER_FLAG_NO_INPUT |
+                               PLAYER_FLAG_SCRIPTED | PLAYER_FLAG_AUTO_WALK | PLAYER_FLAG_SCENE_CHANGE |
+                               PLAYER_FLAG_ASLEEP)) ||
+        event_flag_get(EVENT_FLAG_REQUEST_BUSY) == 1)
+    {
+        return;
+    }
+    memset(cells, AIM_NONE, sizeof(cells));
+    spot = player->position;
+    if (!(player->stateFlags & (PLAYER_FLAG_CARRY_BIG_ITEM | PLAYER_FLAG_CARRY_ITEM)) &&
+        ((u32)(tool->id - ITEM_SICKLE) < 25 || item_is_seed(tool->id)))
+    {
+        if (player->mode >= PLAYER_MODE_CHARGE_TOOL &&
+            player->mode <= PLAYER_MODE_SWING_TOOL + 2 * TOOL_KIND_WATERING_CAN)
+        {
+            level = player->toolCharge / TOOL_CHARGE_STEP;
+        }
+        player_aim_cells(player, tool->modifier, AIM_REACH, cells);
+        player_aim_cells(player, level, AIM_HIT, cells);
+    }
+    else
+    {
+        player_facing_point(player, &spot, 1);
+        cells[AIM_CENTRE][AIM_CENTRE] = AIM_HIT;
+    }
+    ((WorldToCellHandler)world_to_cell_handlers[field])(&spot, &column, &row);
+    for (y = 0; y < AIM_SPAN; y++)
+    {
+        for (x = 0; x < AIM_SPAN; x++)
+        {
+            s16 at_x = column + x - AIM_CENTRE;
+            s16 at_y = row + y - AIM_CENTRE;
+
+            if (cells[y][x] != AIM_NONE && field_coords_check(at_x, at_y, 1, field) == 0)
+            {
+                player_draw_aim_cell(field, at_x, at_y, cells[y][x] == AIM_HIT);
+            }
+        }
+    }
+}
+
 /* What an animal can get today, in the order its icons are drawn. */
 enum AnimalChore
 {
@@ -4429,6 +4589,7 @@ void player_draw(VECTOR *position, s32 unused)
         return;
     }
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    player_draw_aim(player);
     player_draw_bin_marker(player);
     player_draw_animal_chores(player);
 #endif

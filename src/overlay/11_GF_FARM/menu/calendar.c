@@ -229,6 +229,70 @@ static void farm_calendar_move_cursor(void) {
     farm_calendar_draw_cursor(&current_frame->otTags[0][CALENDAR_OT_CURSOR], calendar_cursor_day, offset);
 }
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "options_menu.h"
+#define BIRTHDAY_NAMES 2 /* the most there are on one day */
+extern u16 *menu_text;
+extern s32 menu_data_index;
+
+/* Mark every villager's birthday of the season as the festivals are marked. */
+static void farm_calendar_mark_birthdays(u_long *ot, s16 season, s16 offset) {
+    s32 i;
+
+    for (i = 0; i < CHARACTER_COUNT; i++) {
+        const FarmBirthday *birthday = &game_state.villagers[i].birthday;
+
+        if (vbtn_villager_names[i] != NULL && birthday->season == season) {
+            farm_calendar_draw_event(ot, birthday->day, offset);
+        }
+    }
+}
+
+static u16 *calendar_text_add(u16 *out, const char *label) {
+    u16 glyphs[LABEL_GLYPHS];
+    const u16 *text = vbtn_label_glyphs(label, glyphs);
+
+    while (*text != TEXT_END) {
+        *out++ = *text++;
+    }
+    return out;
+}
+
+/* On a day without a festival, let the window that says so tell whose birthday it is, in the form of the
+ * festivals' messages: the date, then a line for each. */
+static void farm_calendar_tell_birthdays(s16 season, s16 day) {
+    static const char *const seasons[] = {"of Spring", "of Summer", "of Fall", "of Winter"};
+    static u16 message[128];
+    u16 *out = message;
+    s32 count = 0;
+    s32 i;
+
+    if (menu_data_index != CALENDAR_MESSAGE_DEFAULT || game_state.system.menuState < MENU_STATE_OPEN) {
+        return; /* its own text is not there yet */
+    }
+    *out++ = TEXT_CODE_NO_SCROLL;
+    out = calendar_text_add(out, "Day");
+    *out++ = TEXT_CODE_SPACE;
+    out = text_format_number(day + 1, out, day + 1 < 10 ? 1 : 2);
+    *out++ = TEXT_CODE_SPACE;
+    out = calendar_text_add(out, seasons[season & 3]);
+    for (i = 0; i < CHARACTER_COUNT && count < BIRTHDAY_NAMES; i++) {
+        const FarmBirthday *birthday = &game_state.villagers[i].birthday;
+
+        if (vbtn_villager_names[i] != NULL && birthday->season == season && birthday->day == day) {
+            *out++ = TEXT_LINE_BREAK;
+            out = calendar_text_add(out, "Birthday:");
+            *out++ = TEXT_CODE_SPACE;
+            out = calendar_text_add(out, vbtn_villager_names[i]);
+            count++;
+        }
+    }
+    *out = TEXT_END;
+    if (count != 0) {
+        menu_text = message;
+    }
+}
+#endif
 /* Draw the calendar for a date: the weekday header, the year and season line, the day
  * cells, and the marks for today, the events and the wedding. */
 static void farm_calendar_build_geometry(FarmDate *date) {
@@ -251,6 +315,9 @@ static void farm_calendar_build_geometry(FarmDate *date) {
     farm_calendar_mark_events(otColumn, date->season, adjusted);
     farm_calendar_mark_wedding(otColumn, date->year, date->season, adjusted);
     text_set_spacing(0, 0);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    farm_calendar_mark_birthdays(otColumn, date->season, adjusted);
+#endif
 }
 
 static FarmDateEntry calendar_events[CALENDAR_EVENT_COUNT] = {
@@ -294,6 +361,11 @@ static void farm_calendar_select_message(u_long *unused0, u_long *unused1, s16 y
             message = CALENDAR_MESSAGE_WEDDING;
         }
         menu_request_open(3, message);
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+        if (message == CALENDAR_MESSAGE_DEFAULT) {
+            farm_calendar_tell_birthdays(season, day);
+        }
+#endif
         if (menu_get_phase() == TEXT_WINDOW_CLOSED) {
             calendar_choice = CALENDAR_CHOICE_NONE;
             menu_begin_close();

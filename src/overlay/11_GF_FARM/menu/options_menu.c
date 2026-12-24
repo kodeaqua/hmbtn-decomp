@@ -439,14 +439,12 @@ void options_apply_settings(void) {
 /* Encode labels for the existing game font, as text_char_code does. */
 #define LABEL_CENTERED -1       /* for x: in the middle of the screen */
 #define LABEL_ENDS_AT(x) (-(x)) /* for x: the label's right edge */
-/* Draw a label unless `ot` is NULL. Returns its width in the chosen language. */
-s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
+/* The label in the chosen language; `glyphs` holds it when that is the game's own. */
+u16 *vbtn_label_glyphs(const char *label, u16 glyphs[LABEL_GLYPHS])
 {
-    u16 glyphs[32], *text;
     unsigned count = 0;
-    s16 width = 0;
 
-    while (*label && count < sizeof(glyphs) / sizeof(*glyphs) - 1) {
+    while (*label && count < LABEL_GLYPHS - 1) {
         char c = *label++;
         glyphs[count++] = c == ' ' ? TEXT_CODE_SPACE :
                           c == '?' ? 0x62 :
@@ -455,9 +453,17 @@ s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
                           c >= '0' && c <= '9' ? 0x40 + c - '0' : c - 'A';
     }
     glyphs[count] = TEXT_END;
-    for (text = vbtn_text(glyphs); *text != TEXT_END; text++)
+    return vbtn_text(glyphs);
+}
+
+/* Draw a label unless `ot` is NULL. Returns its width in the chosen language. */
+s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
+{
+    u16 glyphs[LABEL_GLYPHS], *text = vbtn_label_glyphs(label, glyphs);
+    s16 width = 0;
+
+    while (text[width / 8] != TEXT_END)
         width += 8;
-    text = vbtn_text(glyphs);
     if (x < 0)
         x = x == LABEL_CENTERED ? 160 - width / 2 : -x - width;
     if (ot)
