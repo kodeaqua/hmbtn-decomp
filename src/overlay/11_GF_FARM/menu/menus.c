@@ -16,13 +16,139 @@
 #include "storage_swap.h"
 #include "ui_icons.h"
 
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+#include "afile.h"
+#include "farm_state.h"
+#include "main.h"
+#include "menu_window.h"
+#include "player.h"
+#include "prim.h"
+#include "texture_pack.h"
+
+/* The swimming race's file and the place of its texture pack; its five faces, best first, are 24x24
+ * sprites with a palette each. They go to a part of VRAM that none of the disc's texture packs use. */
+#define FACES_FILE 0x7F7D000
+#define FACES_SIZE 0x12800
+#define FACES_PACK 0x1C88
+#define FACES_COUNT 5
+#define FACE_SIZE 24
+#define FACE_CLUT_Y 490
+#define FACE_X(face) (868 + (face) % 3 * (FACE_SIZE / 4))
+#define FACE_Y(face) (188 + (face) / 3 * FACE_SIZE)
+#define FACE_VRAM_CLUT_X 832
+#define FACE_VRAM_CLUT_Y 242
+/* The shared icon sheet's small heart. */
+#define HEART_X 867
+#define HEART_Y 53
+#define HEART_CLUT_X 832
+#define HEART_CLUT_Y 121
+#define HEART_STAMINA 10 /* what a heart stands for, and what a power berry adds */
+
+/* Load the faces without their speech bubble: its light greys become clear in the palettes. */
+void condition_load(void)
+{
+    static const s16 places[FACES_COUNT][2] = {{338, 256}, {344, 256}, {414, 324}, {489, 390}, {459, 396}};
+    ImageBank *pack = (ImageBank *)(STAGING_BUFFER + FACES_PACK);
+    BankImage *image = pack->images, *next;
+    s32 count, i, j;
+
+    afile_read_sectors(0, FACES_FILE, FACES_SIZE, 0, STAGING_BUFFER);
+    for (count = pack->count; count > 0; count--, image = next) {
+        next = BANK_NEXT(image, image->sizeFlags & 0xFFFFFF);
+        for (i = 0; i < FACES_COUNT; i++) {
+            if (image->x == places[i][0] && image->y == places[i][1]) {
+                /* A pack of this one image: its header takes the place of the last bytes before it. */
+                ImageBank *one = (ImageBank *)image - 1;
+                one->type = 0x0D;
+                one->count = 1;
+                texture_pack_load_at(one, FACE_X(i) - image->x, FACE_Y(i) - image->y, 0, 0);
+            } else if (image->x == 256 && image->y == FACE_CLUT_Y + i) {
+                RECT rect = {FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + i, 16, 1};
+                u16 colors[16];
+                memcpy(colors, image->data, sizeof(colors));
+                for (j = 0; j < 16; j++) {
+                    s32 red = colors[j] & 31;
+                    if (red > 12 && red == (colors[j] >> 5 & 31) && red == (colors[j] >> 10 & 31)) {
+                        colors[j] = 0;
+                    }
+                }
+                LoadImage(&rect, (u_long *)colors);
+                DrawSync(0);
+            }
+        }
+    }
+}
+
+/* A 4-bit picture from VRAM, `shade` 0x80 as it is. */
+static void condition_sprite(u_long *ot, s32 vramX, s32 vramY, s32 left, s32 clutX, s32 clutY, s32 x, s32 y,
+                             s32 w, s32 h, s32 shade)
+{
+    PrimCursor work;
+
+    work.bytes = gs_work_alloc(0);
+    setSprt(work.sprt);
+    setRGB0(work.sprt, shade, shade, shade);
+    setXY0(work.sprt, x, y);
+    setWH(work.sprt, w, h);
+    setUV0(work.sprt, (vramX & 0x3F) * 4 + left, vramY);
+    work.sprt->clut = getClut(clutX, clutY);
+    addPrim(ot, work.sprt);
+    work.sprt++;
+    setDrawTPage(work.mode, 1, 1, getTPage(0, 0, vramX & ~0x3F, vramY & ~0xFF));
+    addPrim(ot, work.mode);
+    work.mode++;
+    gs_work_release(work.bytes);
+}
+
+/* The player's condition at the top left: a face for the fatigue and a heart for every ten of the
+ * maximum stamina, dark where it is used up. */
+static void condition_draw(void)
+{
+    const FarmPlayer *player = &game_state.player;
+    u_long *ot = current_frame->otTags[0];
+    s32 count = (player->maxStamina + HEART_STAMINA - 1) / HEART_STAMINA;
+    s32 rows = (count + 9) / 10;
+    s32 face = player->fatigue / 20;
+    s32 i;
+
+    if (face >= FACES_COUNT) {
+        face = FACES_COUNT - 1;
+    }
+    window_frame_draw_at(&ot[36], 1, 14, 16, 112, rows > 2 ? 6 + 9 * rows : 24);
+    condition_sprite(&ot[35], FACE_X(face), FACE_Y(face) + 5, 4, FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + face,
+                     19, 20, 15, 15, 0x80);
+    for (i = 0; i < count; i++) {
+        s32 x = 40 + 8 * (i % 10);
+        s32 y = (rows == 1 ? 24 : 19) + 9 * (i / 10);
+        s32 left = player->stamina - HEART_STAMINA * i;
+        s32 w = left >= HEART_STAMINA ? 8 : left > 0 ? 4 : 0;
+
+        if (w) { /* the first one added is drawn last */
+            condition_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, w, 8, 0x80);
+        }
+        if (w < 8) {
+            condition_sprite(&ot[35], HEART_X, HEART_Y, 0, HEART_CLUT_X, HEART_CLUT_Y, x, y, 8, 8, 0x26);
+        }
+    }
+}
+#endif
 /* Run each menu screen's per-frame step, in order. */
 void item_storage_reset(void) {
     ui_blink_tick(0);
     item_result_step();
     farm_calendar_frame();
     storage_swap_tick();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    extern int vbtn_condition_on(void);
+    const u_long *clock = current_frame->otTags[0] ? &current_frame->otTags[0][36] : NULL; /* its window's layer */
+    u_long before = clock ? *clock : 0;
+#endif
     status_latch_draw_clock();
+#if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    if (clock && *clock != before && vbtn_condition_on()) { /* shown exactly when the clock is */
+        condition_draw();
+    }
+#endif
     options_menu_close();
     cooking_menu_tick();
     options_pick_tick();

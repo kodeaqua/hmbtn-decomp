@@ -437,11 +437,14 @@ void options_apply_settings(void) {
 #include "player.h"
 #include <string.h>
 /* Encode labels for the existing game font, as text_char_code does. */
-#define LABEL_CENTERED -1 /* for x: in the middle of the screen */
-static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
+#define LABEL_CENTERED -1       /* for x: in the middle of the screen */
+#define LABEL_ENDS_AT(x) (-(x)) /* for x: the label's right edge */
+/* Draw a label unless `ot` is NULL. Returns its width in the chosen language. */
+static s16 vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
 {
-    u16 glyphs[32], *text = glyphs;
+    u16 glyphs[32], *text;
     unsigned count = 0;
+    s16 width = 0;
 
     while (*label && count < sizeof(glyphs) / sizeof(*glyphs) - 1) {
         char c = *label++;
@@ -452,13 +455,53 @@ static void vbtn_text_label(u_long *ot, const char *label, s16 x, s16 y)
                           c >= '0' && c <= '9' ? 0x40 + c - '0' : c - 'A';
     }
     glyphs[count] = TEXT_END;
+    for (text = vbtn_text(glyphs); *text != TEXT_END; text++)
+        width += 8;
     text = vbtn_text(glyphs);
-    if (x == LABEL_CENTERED) {
-        for (x = 160; *text != TEXT_END; text++)
-            x -= 4;
-        text = vbtn_text(glyphs);
+    if (x < 0)
+        x = x == LABEL_CENTERED ? 160 - width / 2 : -x - width;
+    if (ot)
+        text_draw_plain(ot, text, x, y);
+    return width;
+}
+
+/* The menu's window in the middle of the screen with `count` rows, and above it a box for the title.
+ * Returns the first row's y. */
+#define MENU_ROW_STEP 17
+#define MENU_WIDE 270
+#define MENU_NARROW 152
+#define MENU_LEFT(w) ((320 - (w)) / 2)
+static s16 vbtn_menu_window(const char *title, int count, s16 w)
+{
+    u_long *ot = current_frame->otTags[0];
+    s16 h = 11 + MENU_ROW_STEP * count, y = (240 - h) / 2;
+    s16 title_w;
+
+    window_frame_draw_at(&ot[28], 1, MENU_LEFT(w), y, w, h);
+    title_w = vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title, LABEL_CENTERED, y - 20) + 32;
+    window_frame_draw_at(&ot[28], 1, MENU_LEFT(title_w), y - 24, title_w, 20);
+    return y + 8;
+}
+
+/* The buttons in a box of their own at the bottom, and above it a box for `info`, if there is any. */
+static void vbtn_menu_help(const char *info)
+{
+    static u16 cross[] = {0x006E, TEXT_END};
+    static u16 circle[] = {0x006D, TEXT_END};
+    u_long *frame = &current_frame->otTags[0][27], *ot = &current_frame->otTags[0][OPTIONS_LAYER_TEXT];
+    s16 select = vbtn_text_label(NULL, "Select", 0, 0);
+    s16 x = 160 - (select + vbtn_text_label(NULL, "Back", 0, 0) + 40) / 2;
+
+    window_frame_draw_at(frame, 1, MENU_LEFT(MENU_NARROW), 206, MENU_NARROW, 20);
+    text_draw_plain(ot, cross, x, 210);
+    vbtn_text_label(ot, "Select", x + 12, 210);
+    x += select + 28;
+    text_draw_plain(ot, circle, x, 210);
+    vbtn_text_label(ot, "Back", x + 12, 210);
+    if (info) {
+        s16 w = vbtn_text_label(ot, info, LABEL_CENTERED, 186) + 24;
+        window_frame_draw_at(frame, 1, MENU_LEFT(w), 182, w, 20);
     }
-    text_draw_plain(ot, text, x, y);
 }
 extern const char *vbtn_menu_option(int option, int change);
 extern void vbtn_menu_exit(void);
@@ -470,7 +513,7 @@ extern void resume_keep(void);
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
     VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_SAVES, VANILLA_CONTROLS,
-    VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
+    VANILLA_HUD, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
 };
 
 static enum VanillaMenuPage page;
@@ -1324,24 +1367,17 @@ static void trainer_draw(int esc)
             return;
     }
 
-    const char *title = trainer_pages[trainer_page].title;
-    window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
-    window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
+    s16 top = vbtn_menu_window(trainer_pages[trainer_page].title, count, MENU_WIDE);
     ot += OPTIONS_LAYER_TEXT;
-    vbtn_text_label(ot, title, 160 - (s16)strlen(title) * 4, 35);
     for (int i = 0; i < count; ++i) {
         const char *text = trainer_value(i, 0);
 
-        vbtn_text_label(ot, trainer_pages[trainer_page].rows[i], 55, 58 + 17 * i);
-        if (text) /* an item's name needs more than the right half */
-            vbtn_text_label(ot, text, trainer_page == TRAINER_ITEM && i == 0 ? 95 : 174, 58 + 17 * i);
+        vbtn_text_label(ot, trainer_pages[trainer_page].rows[i], 55, top + MENU_ROW_STEP * i);
+        if (text)
+            vbtn_text_label(ot, text, LABEL_ENDS_AT(281), top + MENU_ROW_STEP * i);
     }
-    vbtn_text_label(ot, "L1 R1: Change Page", 43, 168);
-    vbtn_text_label(ot, trainer_value(row, 0) ? "Left Right: Change Value" : "Cross: Select", 43, 180);
-    vbtn_text_label(ot, "Circle: Go Back", 43, 192);
-    if (trainer_message)
-        vbtn_text_label(ot, trainer_message, 43, 205);
-    ui_draw_icon_0b_1(&current_frame->otTags[0][OPTIONS_LAYER_CURSOR], 43, 58 + 17 * row);
+    vbtn_menu_help(trainer_message ? trainer_message : "L1 R1: Change Page");
+    ui_draw_icon_0b_1(&current_frame->otTags[0][OPTIONS_LAYER_CURSOR], 41, top + MENU_ROW_STEP * row);
 }
 #else
 #define VANILLA_PAUSE_ROWS 4
@@ -1397,21 +1433,25 @@ static void vbtn_farm_settings_draw(void)
     static const char *const labels[][6] = {
         {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
         {"Display", "Audio", "Graphics", "Saves", "Controls"},
-        {"Window mode", "Resolution", "FPS", "Language"},
+        {"Window mode", "Resolution", "FPS", "Language", "HUD"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"},
-        {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"}
+        {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"},
+        {NULL}, /* controls */
+        {"Player condition"}
     };
     /* More rows than fit: the list follows the cursor. The first is for the touch screen. */
     static const char *const controls[] = {
         "Touch buttons", "Device", "Up", "Down", "Left", "Right", "Start", "Select", "Cross", "Circle", "Square",
         "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults"
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 3 : 4, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
-                               VBTN_FIXED_DISPLAY ? 18 : 17};
-    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls"};
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 4 : 5, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
+                               VBTN_FIXED_DISPLAY ? 18 : 17, 1};
+    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls",
+                                         "HUD"};
     static const int settings[][6] = {
-        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0, 7}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13}
+        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0, 7, -1}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13},
+        {-1}, {8}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1444,9 +1484,18 @@ static void vbtn_farm_settings_draw(void)
         if (page == VANILLA_PAUSE) {
             page = VANILLA_CLOSED;
             vbtn_status_close();
+            row = 0;
+        } else if (page == VANILLA_HUD) {
+            page = VANILLA_DISPLAY; /* on the row that opened it */
+            row = rows[page - 1] - 1;
         } else {
             page = page == VANILLA_CATEGORIES ? VANILLA_PAUSE : VANILLA_CATEGORIES;
+            row = 0;
         }
+        failed = 0;
+    } else if (confirm && page == VANILLA_DISPLAY && option < 0) {
+        sound_play(0);
+        page = VANILLA_HUD;
         row = failed = 0;
     } else if (confirm && (page == VANILLA_PAUSE || page == VANILLA_CATEGORIES)) {
         static const enum VanillaMenuPage pause_pages[] = {
@@ -1511,58 +1560,25 @@ static void vbtn_farm_settings_draw(void)
         }
         return;
     }
-    int pause = page == VANILLA_PAUSE;
-    s16 left = pause ? 109 : 55;
-    s16 top = pause ? 83 : 58;
-    s16 more = 17 * (VANILLA_PAUSE_ROWS - 4);
+    s16 width = page == VANILLA_PAUSE || page == VANILLA_CATEGORIES ? MENU_NARROW : MENU_WIDE;
+    s16 left = MENU_LEFT(width) + 30;
     count = rows[page - 1];
-    if (pause) {
-        window_frame_draw_at(&ot[28], 1, 84, 53, 152, 101 + more);
-        window_frame_draw_at(&ot[27], 1, 84, 160 + more, 152, 27);
-    } else {
-        window_frame_draw_at(&ot[28], 1, 25, 24, 270, 126);
-        window_frame_draw_at(&ot[27], 1, 25, 158, 270, 66);
-    }
-    const char *title = titles[page - 1];
     first = page == VANILLA_CONTROLS ? !VBTN_FIXED_DISPLAY :
             VBTN_FIXED_DISPLAY && (page == VANILLA_DISPLAY || page == VANILLA_GRAPHICS);
-    vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], title,
-                    LABEL_CENTERED, pause ? 63 : 35);
+    s16 top = vbtn_menu_window(titles[page - 1], count < 5 ? count : 5, width);
     int scroll = row < 5 ? 0 : row - 4;
     for (int i = 0; i < count && i < 5; ++i) {
-        s16 y = top + 17 * i;
+        s16 y = top + MENU_ROW_STEP * i;
         int setting = page == VANILLA_CONTROLS ? 19 + first + scroll + i : settings[page - 1][first + scroll + i];
         vbtn_text_label(&ot[OPTIONS_LAYER_TEXT],
                         page == VANILLA_CONTROLS ? controls[first + scroll + i] : labels[page - 1][first + scroll + i], left, y);
         if (setting >= 0)
-            vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0), 174, y);
+            vbtn_text_label(&ot[OPTIONS_LAYER_TEXT], vbtn_menu_option(setting, 0),
+                            LABEL_ENDS_AT(MENU_LEFT(width) + width - 14), y);
     }
-    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 12, top + 17 * (row - scroll));
-    static u16 cross[] = {0x006E, TEXT_END};
-    static u16 circle[] = {0x006D, TEXT_END};
-
-    /* The Rucksack hint uses the letter D and the game button glyphs. */
-    u_long *help = &ot[OPTIONS_LAYER_TEXT];
-    if (pause) {
-        text_draw_plain(help, cross, 101, 166 + more);
-        vbtn_text_label(help, "Select", 114, 166 + more);
-        text_draw_plain(help, circle, 174, 166 + more);
-        vbtn_text_label(help, "Back", 187, 166 + more);
-        return;
-    }
-    if (!VBTN_FIXED_DISPLAY)
-        vbtn_text_label(help, "D", 43, 168);
-    text_draw_plain(help, cross, 43, 180);
-    text_draw_plain(help, circle, 43, 192);
-    vbtn_text_label(help, VBTN_FIXED_DISPLAY ? "Stick: Move Cursor" : "Button: Move Cursor",
-                    VBTN_FIXED_DISPLAY ? 43 : 56, 168);
-    vbtn_text_label(help, "Button: Select Item", 56, 180);
-    vbtn_text_label(help, "Button: Go Back", 56, 192);
-    if (page == VANILLA_GRAPHICS && row == 2)
-        vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
-    else if (failed)
-        vbtn_text_label(help, "Change failed", 43, 205);
-    else if (page == VANILLA_SAVES && (row == 3 || row == 5))
-        vbtn_text_label(help, "Then load it from the title", 43, 205);
+    ui_draw_icon_0b_1(&ot[OPTIONS_LAYER_CURSOR], left - 14, top + MENU_ROW_STEP * (row - scroll));
+    vbtn_menu_help(failed ? "Change failed" :
+                   page == VANILLA_GRAPHICS && row == 2 ? "Applies on restart" :
+                   page == VANILLA_SAVES && (row == 3 || row == 5) ? "Then load it from the title" : NULL);
 }
 #endif
