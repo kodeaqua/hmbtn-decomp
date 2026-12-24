@@ -459,7 +459,7 @@ extern int vbtn_window_escape(void);
 
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
-    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
+    VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_SAVES, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
 };
 
 static enum VanillaMenuPage page;
@@ -1378,15 +1378,16 @@ static void vbtn_farm_settings_draw(void)
 {
     static const char *const labels[][5] = {
         {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
-        {"Display", "Audio", "Graphics"},
+        {"Display", "Audio", "Graphics", "Saves"},
         {"Window mode", "Resolution", "FPS"},
         {"Mute"},
-        {"Smoothing", "Sprite scaling", "Renderer"}
+        {"Smoothing", "Sprite scaling", "Renderer"},
+        {"Earlier copy", "Bring it back", "Save to a file", "Load from file"}
     };
-    static const int rows[] = {VANILLA_PAUSE_ROWS, 3, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3};
-    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics"};
+    static const int rows[] = {VANILLA_PAUSE_ROWS, 4, VBTN_FIXED_DISPLAY ? 2 : 3, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 4};
+    static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves"};
     static const int settings[][5] = {
-        {-1, -1, -1, -1, -1}, {-1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}
+        {-1, -1, -1, -1, -1}, {-1, -1, -1, -1}, {4, 5, 0}, {1}, {2, 6, 3}, {10, 11, 12, 13}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1438,7 +1439,7 @@ static void vbtn_farm_settings_draw(void)
         row = (row + count + ((input_pad1->triggered & PAD_DOWN) ? 1 : -1)) % count;
         failed = 0;
         sound_play(5);
-    } else if (option >= 0 && (confirm || (pressed & (PAD_LEFT | PAD_RIGHT)))) {
+    } else if (option >= 0 && (confirm || (option <= 10 && (pressed & (PAD_LEFT | PAD_RIGHT))))) {
         failed = vbtn_menu_option(option, (pressed & PAD_LEFT) ? -1 : 1) == 0;
         sound_play(failed ? 1 : 0);
     }
@@ -1524,5 +1525,7 @@ static void vbtn_farm_settings_draw(void)
         vbtn_text_label(help, failed ? "Change failed" : "Applies on restart", left, top + 36);
     else if (failed)
         vbtn_text_label(help, "Change failed", 43, 205);
+    else if (page == VANILLA_SAVES && (row & 1))
+        vbtn_text_label(help, "Then load it from the title", 43, 205);
 }
 #endif
