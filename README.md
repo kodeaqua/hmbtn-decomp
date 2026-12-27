@@ -16,6 +16,21 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src:ro -v /tmp/hmbtn-build
 `check` compares every output with the original's SHA-1. Without `-DORIGINAL_DISC` it
 builds and checks only the 14 code binaries, which needs no game data.
 
+## Native port branches
+
+[VanillaBTN](https://github.com/kodeaqua/VanillaBTN) compiles these sources as a native program.
+What that needs stands in preprocessor branches that keep the original text in the `#else`, so the
+PS1 build above is unaffected and still matches:
+
+| Macro | Meaning | Without it |
+| --- | --- | --- |
+| `VBTN_NATIVE` | Port fixes: the PS1 layouts and widths the game relies on, under a modern compiler | The original code |
+| `VBTN_ENHANCE` | Enhancements, tested with `#if`: widescreen, menus, stacks, saves, Indonesian text and more | 0, the original code |
+| `VBTN_MOD_<NAME>` | Personal changes, such as the trainer | The original code |
+
+The `vbtn_*` functions those branches call are in VanillaBTN, which also checks that every changed
+file reads as the original without the macros.
+
 ## Exceptions
 
 Two things in the build are not compiled from source:
