@@ -519,7 +519,7 @@ extern void resume_keep(void);
 enum VanillaMenuPage {
     VANILLA_CLOSED, VANILLA_PAUSE, VANILLA_CATEGORIES, VANILLA_DISPLAY,
     VANILLA_AUDIO, VANILLA_GRAPHICS, VANILLA_SAVES, VANILLA_CONTROLS,
-    VANILLA_HUD, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
+    VANILLA_HUD, VANILLA_QUIT, VANILLA_TRAINER, VANILLA_TITLE, VANILLA_EXIT
 };
 
 static enum VanillaMenuPage page;
@@ -560,7 +560,8 @@ const char *const vbtn_villager_names[CHARACTER_COUNT] = {
 #include "name_entry.h"
 #include "picture_cells.h"
 #include "scene.h"
-#define VANILLA_PAUSE_ROWS 5
+#define VANILLA_PAUSE_ROWS 4
+#define VANILLA_TRAINER_ROW 2
 
 /* The test menu: each row changes the running game, through the game's own functions where one does
  * the job. A change of time or place waits until the menu has closed and the farm runs again. */
@@ -1340,7 +1341,7 @@ static void trainer_draw(int esc)
     if (esc || (pressed & PAD_CIRCLE)) {
         sound_play(1);
         page = VANILLA_PAUSE;
-        row = VANILLA_PAUSE_ROWS - 1;
+        row = VANILLA_TRAINER_ROW;
         trainer_message = NULL;
         return;
     }
@@ -1388,7 +1389,7 @@ static void trainer_draw(int esc)
     ui_draw_icon_0b_1(&current_frame->otTags[0][OPTIONS_LAYER_CURSOR], 41, top + MENU_ROW_STEP * row);
 }
 #else
-#define VANILLA_PAUSE_ROWS 4
+#define VANILLA_PAUSE_ROWS 3
 #endif
 
 void vbtn_farm_settings_tick(void)
@@ -1439,14 +1440,19 @@ void vbtn_farm_settings_tick(void)
 static void vbtn_farm_settings_draw(void)
 {
     static const char *const labels[][6] = {
-        {"Resume", "Settings", "Back to Title", "Exit", "Trainer"},
+#ifdef VBTN_MOD_TRAINER
+        {"Resume", "Settings", "Trainer", "Exit"},
+#else
+        {"Resume", "Settings", "Exit"},
+#endif
         {"Display", "Audio", "Graphics", "Saves", "Controls"},
         {"Window mode", "Resolution", "FPS", "Language", "HUD"},
         {"Mute"},
         {"Smoothing", "Sprite scaling", "Renderer"},
         {"Quick save", "Quick load", "Earlier copy", "Bring it back", "Save to a file", "Load from file"},
         {NULL}, /* controls */
-        {"Player condition"}
+        {"Player condition"},
+        {"Back to Title", "Exit Game"}
     };
     /* More rows than fit: the list follows the cursor. The first is for the touch screen. */
     static const char *const controls[] = {
@@ -1454,12 +1460,12 @@ static void vbtn_farm_settings_draw(void)
         "Triangle", "L1", "R1", "L2", "R2", "Fast", "Defaults"
     };
     static const int rows[] = {VANILLA_PAUSE_ROWS, 5, VBTN_FIXED_DISPLAY ? 4 : 5, 1, VBTN_FIXED_DISPLAY ? 1 : 3, 6,
-                               VBTN_FIXED_DISPLAY ? 18 : 17, 1};
+                               VBTN_FIXED_DISPLAY ? 18 : 17, 1, 2};
     static const char *const titles[] = {"Paused", "Settings", "Display", "Audio", "Graphics", "Saves", "Controls",
-                                         "HUD"};
+                                         "HUD", "Exit"};
     static const int settings[][6] = {
         {-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}, {4, 5, 0, 7, -1}, {1}, {2, 6, 3}, {14, 15, 10, 11, 12, 13},
-        {-1}, {8}
+        {-1}, {8}, {-1, -1}
     };
     u32 pressed = input_pad1->pressed;
     int esc = escape_pressed;
@@ -1496,6 +1502,9 @@ static void vbtn_farm_settings_draw(void)
         } else if (page == VANILLA_HUD) {
             page = VANILLA_DISPLAY; /* on the row that opened it */
             row = rows[page - 1] - 1;
+        } else if (page == VANILLA_QUIT) {
+            page = VANILLA_PAUSE;
+            row = VANILLA_PAUSE_ROWS - 1;
         } else {
             page = page == VANILLA_CATEGORIES ? VANILLA_PAUSE : VANILLA_CATEGORIES;
             row = 0;
@@ -1505,12 +1514,17 @@ static void vbtn_farm_settings_draw(void)
         sound_play(0);
         page = VANILLA_HUD;
         row = failed = 0;
-    } else if (confirm && (page == VANILLA_PAUSE || page == VANILLA_CATEGORIES)) {
+    } else if (confirm && (page == VANILLA_PAUSE || page == VANILLA_CATEGORIES || page == VANILLA_QUIT)) {
         static const enum VanillaMenuPage pause_pages[] = {
-            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_TITLE, VANILLA_EXIT, VANILLA_TRAINER
+#ifdef VBTN_MOD_TRAINER
+            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_TRAINER, VANILLA_QUIT
+#else
+            VANILLA_CLOSED, VANILLA_CATEGORIES, VANILLA_QUIT
+#endif
         };
         sound_play(0);
-        page = page == VANILLA_PAUSE ? pause_pages[row] : VANILLA_DISPLAY + row;
+        page = page == VANILLA_PAUSE ? pause_pages[row] :
+               page == VANILLA_QUIT ? VANILLA_TITLE + row : VANILLA_DISPLAY + row;
         if (page >= VANILLA_TITLE) {
             dialog_row = 0;
             dialog_frame = dialog_ready = dialog_closing = 0;
@@ -1553,7 +1567,7 @@ static void vbtn_farm_settings_draw(void)
                         return;
                     }
                 }
-                page = VANILLA_PAUSE;
+                page = VANILLA_QUIT;
             } else {
                 dialog_ready = 1;
                 int exit_game = page == VANILLA_EXIT;
@@ -1568,7 +1582,8 @@ static void vbtn_farm_settings_draw(void)
         }
         return;
     }
-    s16 width = page == VANILLA_PAUSE || page == VANILLA_CATEGORIES ? MENU_NARROW : MENU_WIDE;
+    s16 width = page == VANILLA_PAUSE || page == VANILLA_CATEGORIES || page == VANILLA_QUIT ?
+                MENU_NARROW : MENU_WIDE;
     s16 left = MENU_LEFT(width) + 30;
     count = rows[page - 1];
     first = page == VANILLA_CONTROLS ? !VBTN_FIXED_DISPLAY :
