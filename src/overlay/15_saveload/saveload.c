@@ -71,12 +71,20 @@ typedef struct
 
 typedef struct
 {
+#ifdef VBTN_NATIVE
+    u8 bytes[sizeof(FarmChicken)];
+#else
     u8 bytes[0xB4];
+#endif
 } FarmChickenImage;
 
 typedef struct
 {
+#ifdef VBTN_NATIVE
+    u8 bytes[sizeof(FarmLivestock)];
+#else
     u8 bytes[0xB8];
+#endif
 } FarmLivestockImage;
 
 typedef struct
@@ -762,7 +770,14 @@ static u16 save_name_line[24];
 static SaveHeader save_header;
 static SaveEntry save_entries[2][SAVE_LIST_ENTRIES];
 static u8 save_work_table[5488];
+#ifdef VBTN_NATIVE
+static u8 save_out_buffer[SAVE_LIST_ENTRIES * sizeof(FarmLivestock)];
+/* The other farm's animals while the transfer runs: the image keeps them in the PS1 layout. */
+static FarmAnimals save_partner_animals;
+static void save_animals(u8 *image, FarmAnimals *animals, int pack);
+#else
 static u8 save_out_buffer[928];
+#endif
 static u8 save_sheet[sizeof(SaveSheet)];
 /* The five sprites save_load_image_file unpacks from file 0xE; [1] is the cursor. */
 static AnimState save_sprites[5];
@@ -2532,6 +2547,9 @@ static void save_transfer_check_same_game_step(void)
     else
     {
         save_reset_work_tables();
+#ifdef VBTN_NATIVE
+        save_animals((u8 *)&((SaveImage *)save_image)->animals, &save_partner_animals, 0);
+#endif
         save_step = TRANSFER_STEP_FARM_NAME;
     }
 }
@@ -2623,9 +2641,17 @@ static void save_check_transfer_fit(void)
         total[i] = hens[i] + cows[i];
     }
     haveHens[0] = save_count_records(&game_state.animals, SAVE_TABLE_CHICKENS);
+#ifdef VBTN_NATIVE
+    haveHens[1] = save_count_records(&save_partner_animals, SAVE_TABLE_CHICKENS);
+#else
     haveHens[1] = save_count_records(save_image, SAVE_TABLE_CHICKENS);
+#endif
     haveCows[0] = save_count_records(&game_state.animals, SAVE_TABLE_LIVESTOCK);
+#ifdef VBTN_NATIVE
+    haveCows[1] = save_count_records(&save_partner_animals, SAVE_TABLE_LIVESTOCK);
+#else
     haveCows[1] = save_count_records(save_image, SAVE_TABLE_LIVESTOCK);
+#endif
     hensLimit[0] = game_state.progress.estate.coopLevel == 0 ? COOP_CAPACITY_BASIC : COOP_CAPACITY_UPGRADED;
     hensLimit[1] = ((FarmEstate *)&((SaveFile *)save_image)->estate)->coopLevel == 0 ? COOP_CAPACITY_BASIC : COOP_CAPACITY_UPGRADED;
     cowsLimit[0] = game_state.progress.estate.barnLevel == 0 ? BARN_CAPACITY_BASIC : BARN_CAPACITY_UPGRADED;
@@ -2865,7 +2891,11 @@ static void save_place_row_spot(FarmActor *object, s16 slot) {
     object->place.location = 5;
 }
 
+#ifdef VBTN_NATIVE
+#define SAVE_CHARS (&save_partner_animals)
+#else
 #define SAVE_CHARS ((FarmAnimals *)save_image)
+#endif
 #define FARM_CHARS (game_state.animals)
 /* Pack the entries selected in list 1 into save_out_buffer and clear them from the farm's animals. */
 static void save_transfer_stash(void)
@@ -2920,7 +2950,11 @@ static void save_transfer_stash(void)
         switch (kind)
         {
         case SAVE_PANEL_CHICKENS:
+#ifdef VBTN_NATIVE
+            dst = save_find_free_record(&save_partner_animals, SAVE_TABLE_CHICKENS, &slot);
+#else
             dst = save_find_free_record(save_image, SAVE_TABLE_CHICKENS, &slot);
+#endif
             FARM_CHARS.chickens[index].actor.sprite.source = 0;
             save_place_grid_spot(&FARM_CHARS.chickens[index].actor, slot);
             memcpy(dst, &FARM_CHARS.chickens[index], sizeof(FarmChicken));
@@ -2928,7 +2962,11 @@ static void save_transfer_stash(void)
             break;
         case SAVE_PANEL_CATTLE:
         case SAVE_PANEL_SHEEP:
+#ifdef VBTN_NATIVE
+            dst = save_find_free_record(&save_partner_animals, SAVE_TABLE_LIVESTOCK, &slot);
+#else
             dst = save_find_free_record(save_image, SAVE_TABLE_LIVESTOCK, &slot);
+#endif
             FARM_CHARS.livestock[index].actor.sprite.source = 0;
             save_place_row_spot(&FARM_CHARS.livestock[index].actor, slot);
             memcpy(dst, &FARM_CHARS.livestock[index], sizeof(FarmLivestock));
@@ -2936,6 +2974,9 @@ static void save_transfer_stash(void)
             break;
         }
     }
+#ifdef VBTN_NATIVE
+    save_animals((u8 *)&((SaveImage *)save_image)->animals, &save_partner_animals, 1);
+#endif
 }
 #undef SAVE_CHARS
 #undef FARM_CHARS
@@ -3060,7 +3101,11 @@ static void save_draw_transfer_lists(void)
     {
         if (side != 0)
         {
+#ifdef VBTN_NATIVE
+            records = &save_partner_animals;
+#else
             records = save_image;
+#endif
         }
         else
         {
@@ -3183,7 +3228,11 @@ static s32 save_transfer_list_step(s16 side)
     result = 0;
     if (side)
     {
+#ifdef VBTN_NATIVE
+        inv = &save_partner_animals;
+#else
         inv = save_image;
+#endif
     }
     else
     {
