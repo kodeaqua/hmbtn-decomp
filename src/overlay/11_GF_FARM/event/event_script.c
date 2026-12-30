@@ -1755,11 +1755,16 @@ void villager_sprites_copy(void) {
     s32 index;
     index = 0;
     do {
+#ifdef VBTN_NATIVE
+        /* a sprite holds pointers, so neither it nor the villager has its PS1 size in 64 bits */
+        game_state.villagers[index].sprite = game_state.villagers[index].sprite80;
+#else
         destination = (FarmCopyRecord *)&game_state.villagers[0].sprite;
         source = (FarmCopyRecord *)&((FarmCopyWords *)destination)[-1];
         source_words = &source[index].copy;
         destination_words = &destination[index].copy;
         *destination_words = *source_words;
+#endif
         if (game_state.request->args[0] == 0x82) {
             villager_load_request((s16)index, &game_state.villagers[index].sprite);
         }
