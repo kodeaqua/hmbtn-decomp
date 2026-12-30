@@ -101,7 +101,8 @@ void farm_mode_tick(void) {
  * event does still happens. It ends where the event goes on in another place (Start skips that
  * scene in turn), where the player is asked something or can move, at any other button, and once no
  * event has followed for SKIP_IDLE_FRAMES frames. The arrows do not end it: a thumb may still rest
- * on the stick. */
+ * on the stick. The other place comes out of a black of its own: that is run unseen too, and the
+ * skip's short fade shows the place instead of the event's, which can take four seconds. */
 static void event_skip_tick(void)
 {
     extern s32 event_skip_on(void);
@@ -122,11 +123,16 @@ static void event_skip_tick(void)
     idle = watches ? 0 : idle + 1;
     if (event_skip_on())
     {
-        s32 moved = farm_area.mode.area != place && farm_area.mode.eventMode == FARM_MODE_IDLE;
+        s32 moved = farm_area.mode.area != place && farm_area.mode.eventMode == FARM_MODE_IDLE &&
+                    fade_get_mode() == SCREEN_FADE_IN;
         if (asks || moved || (input_pad1->pressed & ~(PAD_START | PAD_ARROWS_MASK)) != 0 ||
             idle > SKIP_IDLE_FRAMES)
         {
             event_skip_set(0);
+            if (fade_get_mode() == SCREEN_FADE_IN && fade_is_settled() == 0)
+            {
+                fade_start_in(1, 0, 2); /* done at once */
+            }
         }
         else if (cd_audio_get_state() != CD_AUDIO_IDLE)
         {

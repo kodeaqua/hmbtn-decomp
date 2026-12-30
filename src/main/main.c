@@ -81,7 +81,7 @@ void vbtn_motion_begin(int scene);
 void vbtn_motion_capture(int on);
 void vbtn_skip_set(int on);
 #include "prim.h"
-#define SKIP_FADE_FRAMES 10
+#define SKIP_FADE_FRAMES 5
 static s32 event_skipping, skip_fade;
 
 /* Skip the event being watched, or show it again: the picture fades to black before the host runs
