@@ -3994,6 +3994,8 @@ void player_load_item_pictures(void)
     u32 count;
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
+    extern void condition_load(void);
+    condition_load();
     player_load_chore_art();
 #endif
     count = 0;

@@ -26,17 +26,23 @@
 #include "texture_pack.h"
 
 /* The swimming race's file and the place of its texture pack; its five faces, best first, are 24x24
- * sprites with a palette each. They go to a part of VRAM that none of the disc's texture packs use. */
+ * sprites with a palette each. What is drawn of them, 15x15 from (4, 5), goes to a part of VRAM that
+ * nothing else uses (816 to 831, 304 to 338), above the chore art of player.c. */
 #define FACES_FILE 0x7F7D000
 #define FACES_SIZE 0x12800
 #define FACES_PACK 0x1C88
 #define FACES_COUNT 5
-#define FACE_SIZE 24
+#define FACE_LEFT 4
+#define FACE_TOP 5
+#define FACE_SIZE 15
 #define FACE_CLUT_Y 490
-#define FACE_X(face) (868 + (face) % 3 * (FACE_SIZE / 4))
-#define FACE_Y(face) (188 + (face) / 3 * FACE_SIZE)
-#define FACE_VRAM_CLUT_X 832
-#define FACE_VRAM_CLUT_Y 242
+#define FACE_X(face) (816 + (face) % 4 * 4)
+#define FACE_Y(face) (304 + (face) / 4 * FACE_SIZE)
+#define FACE_VRAM_CLUT_X 816
+#define FACE_VRAM_CLUT_Y 334
+/* Where a whole face is unpacked: the first slot of the rucksack's pictures. */
+#define FACE_UNPACK_X 832
+#define FACE_UNPACK_Y 187
 /* The shared icon sheet's small heart. */
 #define HEART_X 867
 #define HEART_Y 53
@@ -44,7 +50,8 @@
 #define HEART_CLUT_Y 121
 #define HEART_STAMINA 10 /* what a heart stands for, and what a power berry adds */
 
-/* Load the faces without their speech bubble: its light greys become clear in the palettes. */
+/* Load the faces without their speech bubble: its light greys become clear in the palettes. Call it
+ * before the rucksack's pictures are loaded. */
 void condition_load(void)
 {
     static const s16 places[FACES_COUNT][2] = {{338, 256}, {344, 256}, {414, 324}, {489, 390}, {459, 396}};
@@ -59,9 +66,12 @@ void condition_load(void)
             if (image->x == places[i][0] && image->y == places[i][1]) {
                 /* A pack of this one image: its header takes the place of the last bytes before it. */
                 ImageBank *one = (ImageBank *)image - 1;
+                RECT rect = {FACE_UNPACK_X + FACE_LEFT / 4, FACE_UNPACK_Y + FACE_TOP, 4, FACE_SIZE};
                 one->type = 0x0D;
                 one->count = 1;
-                texture_pack_load_at(one, FACE_X(i) - image->x, FACE_Y(i) - image->y, 0, 0);
+                texture_pack_load_at(one, FACE_UNPACK_X - image->x, FACE_UNPACK_Y - image->y, 0, 0);
+                MoveImage(&rect, FACE_X(i), FACE_Y(i));
+                DrawSync(0);
             } else if (image->x == 256 && image->y == FACE_CLUT_Y + i) {
                 RECT rect = {FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + i, 16, 1};
                 u16 colors[16];
@@ -115,8 +125,8 @@ static void condition_draw(void)
         face = FACES_COUNT - 1;
     }
     window_frame_draw_at(&ot[36], 1, 14, 16, 112, rows > 2 ? 6 + 9 * rows : 24);
-    vbtn_vram_sprite(&ot[35], FACE_X(face), FACE_Y(face) + 5, 4, FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + face,
-                     19, 20, 15, 15, 0x80);
+    vbtn_vram_sprite(&ot[35], FACE_X(face), FACE_Y(face), 0, FACE_VRAM_CLUT_X, FACE_VRAM_CLUT_Y + face,
+                     19, 20, FACE_SIZE, FACE_SIZE, 0x80);
     for (i = 0; i < count; i++) {
         s32 x = 40 + 8 * (i % 10);
         s32 y = (rows == 1 ? 24 : 19) + 9 * (i / 10);

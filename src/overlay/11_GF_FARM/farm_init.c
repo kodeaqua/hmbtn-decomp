@@ -331,10 +331,6 @@ void farm_startup(void)
         event_flag_set(EVENT_FLAG_MORNING_MESSAGE, 1);
     }
     options_apply_settings();
-#if defined(VBTN_NATIVE) && VBTN_ENHANCE
-    extern void condition_load(void);
-    condition_load();
-#endif
 }
 
 /* Farm re-entry: a lighter version of the start-up. It resets the mode state, reloads the
