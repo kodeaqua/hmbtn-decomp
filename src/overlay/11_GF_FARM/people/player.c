@@ -3962,8 +3962,9 @@ static s32 player_update_mode(void)
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 /* The pictures of the milker, the clippers, the brush and the chicken feed, one under the other in a
- * part of VRAM that none of the disc's texture packs use (816 to 831, 304 to 503), with their palettes
- * above them. They stay there all day. The feed is last, as its file has a second picture below. */
+ * part of VRAM that no art of the farm uses (816 to 831, 304 to 503), with their palettes above them.
+ * They stay there all day; menus.c puts them back after an event. The feed is last, as its file has a
+ * second picture below. */
 #define CHORE_ART_X 816
 #define CHORE_ART_Y 344
 #define CHORE_CLUT_Y 340
@@ -3995,8 +3996,10 @@ void player_load_item_pictures(void)
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     extern void condition_load(void);
+    extern void hud_art_keep(void);
     condition_load();
     player_load_chore_art();
+    hud_art_keep();
 #endif
     count = 0;
     base = &game_state.player;

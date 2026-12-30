@@ -18,6 +18,7 @@
 
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
 #include "afile.h"
+#include "event_flags.h"
 #include "farm_state.h"
 #include "main.h"
 #include "menu_window.h"
@@ -26,8 +27,8 @@
 #include "texture_pack.h"
 
 /* The swimming race's file and the place of its texture pack; its five faces, best first, are 24x24
- * sprites with a palette each. What is drawn of them, 15x15 from (4, 5), goes to a part of VRAM that
- * nothing else uses (816 to 831, 304 to 338), above the chore art of player.c. */
+ * sprites with a palette each. What is drawn of them, 15x15 from (4, 5), goes above the chore art of
+ * player.c. No art of the farm uses that part of VRAM, but an event's sprites can (hud_art_restore). */
 #define FACES_FILE 0x7F7D000
 #define FACES_SIZE 0x12800
 #define FACES_PACK 0x1C88
@@ -86,6 +87,30 @@ void condition_load(void)
                 DrawSync(0);
             }
         }
+    }
+}
+
+/* The faces and the chore art of player.c, as VRAM holds them. */
+static RECT hud_art_rect = {816, 304, 16, 200};
+static u32 hud_art[16 * 200 / 2];
+
+/* Keep a copy of that art, for hud_art_restore. */
+void hud_art_keep(void)
+{
+    DrawSync(0);
+    StoreImage(&hud_art_rect, (u_long *)hud_art);
+    DrawSync(0);
+}
+
+/* Put the art back once an event is over: its sprites, not used after it, may lie there. */
+static void hud_art_restore(void)
+{
+    static s32 busy;
+    s32 before = busy;
+
+    busy = event_flag_get(EVENT_FLAG_REQUEST_BUSY);
+    if (before && !busy) {
+        LoadImage(&hud_art_rect, (u_long *)hud_art);
     }
 }
 
@@ -150,6 +175,7 @@ void item_storage_reset(void) {
     storage_swap_tick();
 #if defined(VBTN_NATIVE) && VBTN_ENHANCE
     extern int vbtn_condition_on(void);
+    hud_art_restore();
     const u_long *clock = current_frame->otTags[0] ? &current_frame->otTags[0][36] : NULL; /* its window's layer */
     u_long before = clock ? *clock : 0;
 #endif
