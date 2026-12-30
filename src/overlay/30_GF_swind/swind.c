@@ -55,13 +55,21 @@ typedef struct ItemStats {
     s32 speed[3];
     u8  pad54[0x58 - 0x54];
     s32 destination[3];
+#ifdef VBTN_NATIVE
+    u8 pad64[__builtin_offsetof(FarmLivestock, grazeCount) - 0x64]; /* the sprite holds pointers */
+#else
     u8  pad64[0xAC - 0x64];
+#endif
     u16 grazingTime;
     u16 daysSick;
     u16 growthDays;
     u16 pregnancy;
     u16 daysSinceShearing;
+#ifdef VBTN_NATIVE
+    u8 padB6[sizeof(FarmLivestock) - __builtin_offsetof(FarmLivestock, daysSinceShearing) - sizeof(u16)];
+#else
     u8  padB6[0xB8 - 0xB6];
+#endif
 } ItemStats;
 
 /* The width of a debug row's value in bytes: 0 is a label-only row (no variable). */
@@ -92,11 +100,19 @@ typedef struct SwindRecord {
     s32 speed[3];
     u8 pad54[0x58 - 0x54];
     s32 destination[3];
+#ifdef VBTN_NATIVE
+    u8 pad64[__builtin_offsetof(FarmChicken, grazingTime) - 0x64]; /* the sprite holds pointers */
+#else
     u8 pad64[0xAC - 0x64];
+#endif
     u16 grazingTime;
     u16 daysSick;
     u16 pregnancy;
+#ifdef VBTN_NATIVE
+    u8 padB2[sizeof(FarmChicken) - __builtin_offsetof(FarmChicken, pregnancy) - sizeof(u16)];
+#else
     u8 padB2[0xB4 - 0xB2];
+#endif
 } SwindRecord;
 
 /* View of one extra chicken record (SWIND_ANIMALS): the fields the poultry page exposes. */
@@ -118,11 +134,19 @@ typedef struct FarmExtraChicken {
     VECTOR position;
     VECTOR speed;
     VECTOR destination;
+#ifdef VBTN_NATIVE
+    u8 pad68[__builtin_offsetof(FarmChicken, grazingTime) - 0x68]; /* the sprite holds pointers */
+#else
     u8 pad68[0xAC - 0x68];
+#endif
     s16 grazingTime;
     s16 daysSick;
     s16 pregnancy;
+#ifdef VBTN_NATIVE
+    u8 padB2[sizeof(FarmChicken) - __builtin_offsetof(FarmChicken, pregnancy) - sizeof(u16)];
+#else
     u8 padB2[0xB4 - 0xB2];
+#endif
 } FarmExtraChicken;
 
 /* One editable line of a debug edit page: the value it edits, its range, its
